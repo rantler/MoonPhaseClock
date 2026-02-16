@@ -1,6 +1,6 @@
 import gc
 
-VERSION = '1.8.1.5'
+VERSION = '1.8.1.7'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
 import json
@@ -474,6 +474,8 @@ def update_display(time_only=False):
     # moon_frame == 99 if new moon and percent <= 0.0
     percent_illum = int(days[TODAY].percent)
     moon_phase = days[TODAY].phase
+    moon_frame = 100 - percent_illum // 2
+    phase_glyph = ''
     if moon_phase != None:
         if "Waning" in moon_phase:
             phase_glyph = '-'
@@ -487,7 +489,7 @@ def update_display(time_only=False):
         if "Full Moon" in moon_phase:
             phase_glyph = ''
             moon_frame = 50
-
+    moon_frame = moon_frame % 100 # Ensure we never go over 100
     if landscape_orientation:
         MOON_Y = 0
         CENTER_X = 48
