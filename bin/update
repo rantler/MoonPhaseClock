@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # bin/reflash
-LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Firmware"
+LIB_PATH="../../Circuit Python/Firmware"
 
-if [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; then
+if [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; then
   echo -n "Double-click Reset button..."
 fi
 # echo "Press Enter when ready:"
 # read
 
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done
@@ -17,14 +17,14 @@ echo -n "Erasing filesystem..."
 cp "${LIB_PATH}/Matrix_Portal_M4_Erase_Filesystem.uf2" /Volumes/MATRIXBOOT
 
 sleep 1
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
   echo -n "."
   sleep 1
 done
 echo "Done!"
 echo -n "Double-click Reset button..."
 
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done
@@ -37,16 +37,15 @@ cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-10.0.3.uf2" /Volume
 echo "Done!"
 
 echo -n "Restarting..."
-while [ `dir /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done
 echo "Done!"
 
 # bin/build
-SRC_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Moon Clock/src"
-# LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Libraries/adafruit-circuitpython-bundle-8.x-mpy-20230704/lib"
-LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Libraries/adafruit-circuitpython-bundle-10.x-mpy-20251114/lib"
+SRC_PATH="../../Circuit Python/Moon Clock/src"
+LIB_PATH="../../Circuit Python/Libraries/adafruit-circuitpython-bundle-10.x-mpy-20251114/lib"
 
 echo -n "Copying files..."
 mkdir -p build/lib
@@ -89,7 +88,7 @@ do
 done
 
 # bin/deploy
-BUILD_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Moon Clock/build"
+BUILD_PATH="../../Circuit Python/Moon Clock/build"
 
 rsync -aq "${BUILD_PATH}/" /Volumes/CIRCUITPY
 echo "Done!"

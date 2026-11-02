@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Firmware"
+LIB_PATH="../../Circuit Python/Firmware"
 
 echo -n "DOUBLE-CLICK RESET BUTTON..."
 echo "Press Enter when ready:"
 read
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done
@@ -13,7 +13,7 @@ echo "Loading ESP32 USB Passthrough..."
 cp "${LIB_PATH}/MatrixPortal_M4_ESP32_Passthrough_TinyUSB_2023_07_30.uf2" /Volumes/MATRIXBOOT
 
 sleep 1
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
   echo -n "."
   sleep 1
 done
@@ -29,7 +29,7 @@ echo -n "DOUBLE-CLICK RESET BUTTON..."
 echo "Press Enter when ready:"
 read
 
-while [ `dir /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done
@@ -41,7 +41,7 @@ cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-10.0.3.uf2" /Volume
 echo "Done!"
 
 echo "Restarting..."
-while [ `dir /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
+while [ `ls -l /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
   echo -n "."
   sleep 1
 done

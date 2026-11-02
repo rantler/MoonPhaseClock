@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-SRC_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Moon Clock/src"
-# LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Libraries/adafruit-circuitpython-bundle-8.x-mpy-20230704/lib"
-LIB_PATH="/Users/randy/Developer/Arduino/Matrix Portal M4/Circuit Python/Libraries/adafruit-circuitpython-bundle-10.x-mpy-20251114/lib"
+SRC_PATH="../../Circuit Python/Moon Clock/src"
+# LIB_PATH="../../Circuit Python/Libraries/adafruit-circuitpython-bundle-8.x-mpy-20230704/lib"
+LIB_PATH="../../Circuit Python/Libraries/adafruit-circuitpython-bundle-10.x-mpy-20251114/lib"
 
 mkdir -p build/lib
 

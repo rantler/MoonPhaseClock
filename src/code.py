@@ -305,6 +305,24 @@ def get_lat_long():
         print('Lat/lon determined from IP geolocation: {0}, {1}'.format(latitude, longitude))
 
 # Try to read the UTC offset from the secrets. If not present, it will be set below via API call
+# https://aa.usno.navy.mil/api/daylightsaving?year=2026
+# {
+#   "apiversion": "4.0.1",
+#   "data": [
+#     {
+#       "day": 8,
+#       "event": "Daylight Saving Time Begins",
+#       "month": 3,
+#       "year": 2026
+#     },
+#     {
+#       "day": 1,
+#       "event": "Daylight Saving Time Ends",
+#       "month": 11,
+#       "year": 2026
+#     }
+#   ]
+# }
 def get_utc_offset():
     global utc_offset
     try:
@@ -418,6 +436,64 @@ class SolarEphemera:
 
         # "Waxing Crescent", "Waxing Gibbous", "Waning Crescent", "Waning Gibbous", "New Moon", "Full Moon"
         self.phase = data.get('curphase', '')
+        # {
+        #       "closestphase": {
+        #         "day": 19,
+        #         "month": 11,
+        #         "phase": "New Moon",
+        #         "time": "22:47",
+        #         "year": 2025
+        #       },
+        #       "curphase": "Waning Crescent",
+        #       "day": 16,
+        #       "day_of_week": "Sunday",
+        #       "fracillum": "10%",
+        #       "isdst": false,
+        #       "label": null,
+        #       "month": 11,
+        #       "moondata": [
+        #         {
+        #           "phen": "Rise",
+        #           "time": "03:43"
+        #         },
+        #         {
+        #           "phen": "Upper Transit",
+        #           "time": "09:20"
+        #         },
+        #         {
+        #           "phen": "Set",
+        #           "time": "14:45"
+        #         }
+        #       ],
+        #       "sundata": [
+        #         {
+        #           "phen": "Begin Civil Twilight",
+        #           "time": "06:43"
+        #         },
+        #         {
+        #           "phen": "Rise",
+        #           "time": "07:17"
+        #         },
+        #         {
+        #           "phen": "Upper Transit",
+        #           "time": "11:54"
+        #         },
+        #         {
+        #           "phen": "Set",
+        #           "time": "16:31"
+        #         },
+        #         {
+        #           "phen": "End Civil Twilight",
+        #           "time": "17:05"
+        #         }
+        #       ],
+        #       "tz": -8.0,
+        #       "year": 2025
+        #     }
+        #   },
+        #   "type": "Feature"
+        # }
+
         daylight_saving_time = data.get('isdst', False)
 
         try:
