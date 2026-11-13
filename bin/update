@@ -3,32 +3,31 @@
 LIB_PATH="../../Circuit Python/Firmware"
 
 if [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; then
-  echo -n "Double-click Reset button..."
+  echo -n "Double-click Reset button"
 fi
-# echo "Press Enter when ready:"
-# read
 
 while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "."
+  echo -n "-"
   sleep 1
 done
 echo
 echo -n "Erasing filesystem..."
-cp "${LIB_PATH}/Matrix_Portal_M4_Erase_Filesystem.uf2" /Volumes/MATRIXBOOT
-
+cp "${LIB_PATH}/Matrix_Portal_M4_Erase_Filesystem.uf2" /Volumes/MATRIXBOOT 2>&1 > /dev/null
+if [ $? != 0 ]; then echo "Operation failed. Please try again."
+  exit 1
+fi
 sleep 1
 while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
   echo -n "."
   sleep 1
 done
 echo "Done!"
-echo -n "Double-click Reset button..."
+echo -n "Double-click Reset button"
 
 while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "."
+  echo -n "-"
   sleep 1
 done
-echo "Done!"
 echo -n "Copying firmware..."
 
 # cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-8.2.5.uf2" /Volumes/MATRIXBOOT/
