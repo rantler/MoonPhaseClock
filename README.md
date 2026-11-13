@@ -22,6 +22,7 @@ Additional features, documentation, and other changes by Randy Anter (<tantalusr
 * Code simplification, formatting and readability improvements
 * Updated to use version 3.0 of the Sunrise JSON [API](https://docs.api.met.no/doc/formats/SunriseJSON)
 * Provide `bin/reflash` script to handle uploading new Firmware and code to the board
+* Updated to use version 4.0 of the https://aa.usno.navy.mil data services
 
 ## Initial setup
 
@@ -78,8 +79,8 @@ one for the current day, and one for the following day.
 
 Sample URLs:
 
-* <https://api.met.no/weatherapi/sunrise/3.0/documentation>
-* <https://api.met.no/weatherapi/sunrise/3.0/moon?lat=47.608&lon=-122.335&date=2023-09-16&offset=-07:00>
+* <https://aa.usno.navy.mil/api/rstt/oneday>
+* <https://aa.usno.navy.mil/api/rstt/oneday?date=2026-11-12&coords=47.608,-122.335&tz=-8>
 
 #### Properties that are used in the API response
 
@@ -198,55 +199,82 @@ storage.erase_filesystem()
 
 This will completely erase whatever was in the file system prior, and set it up with a default `boot.py` file.
 
-## Sample MET 3.0 Sunrise JSON response
+## USNO Navy service
 
 ### Request
 
 ```url
-https://api.met.no/weatherapi/sunrise/3.0/moon?lat=47.608&lon=-122.335&date=2023-09-16&offset=-07:00
+https://aa.usno.navy.mil/api/rstt/oneday
 ```
 
 ### Result
 
 ```json
 {
-  "copyright": "MET Norway",
-  "licenseURL": "https://api.met.no/license_data.html",
-  "type": "Feature",
+  "apiversion": "4.0.1", 
   "geometry": {
-    "type": "Point",
     "coordinates": [
-      -122.3,
-      47.6
-    ]
-  },
-  "when": {
-    "interval": [
-      "2023-09-16T08:09:00Z",
-      "2023-09-17T08:09:00Z"
-    ]
-  },
+      -122.335, 
+      47.608
+    ], 
+    "type": "Point"
+  }, 
   "properties": {
-    "body": "Moon",
-    "moonrise": {
-      "time": "2023-09-16T08:24-07:00",
-      "azimuth": 94.73
-    },
-    "moonset": {
-      "time": "2023-09-16T20:02-07:00",
-      "azimuth": 261.16
-    },
-    "high_moon": {
-      "time": "2023-09-16T14:19-07:00",
-      "disc_centre_elevation": 37.14,
-      "visible": true
-    },
-    "low_moon": {
-      "time": "2023-09-16T01:59-07:00",
-      "disc_centre_elevation": -44.64,
-      "visible": false
-    },
-    "moonphase": 14.01
-  }
+    "data": {
+      "closestphase": {
+        "day": 8, 
+        "month": 11, 
+        "phase": "New Moon", 
+        "time": "23:02", 
+        "year": 2026
+      }, 
+      "curphase": "Waxing Crescent", 
+      "day": 12, 
+      "day_of_week": "Thursday", 
+      "fracillum": "11%", 
+      "isdst": false, 
+      "label": null, 
+      "month": 11, 
+      "moondata": [
+        {
+          "phen": "Rise", 
+          "time": "10:59"
+        }, 
+        {
+          "phen": "Upper Transit", 
+          "time": "14:46"
+        }, 
+        {
+          "phen": "Set", 
+          "time": "18:35"
+        }
+      ], 
+      "sundata": [
+        {
+          "phen": "Begin Civil Twilight", 
+          "time": "06:37"
+        }, 
+        {
+          "phen": "Rise", 
+          "time": "07:10"
+        }, 
+        {
+          "phen": "Upper Transit", 
+          "time": "11:54"
+        }, 
+        {
+          "phen": "Set", 
+          "time": "16:36"
+        }, 
+        {
+          "phen": "End Civil Twilight", 
+          "time": "17:09"
+        }
+      ], 
+      "tz": -8.0, 
+      "year": 2026
+    }
+  }, 
+  "type": "Feature"
 }
 ```
