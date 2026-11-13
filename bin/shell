@@ -4,6 +4,7 @@ echo
 if [ ! "${1}" == "-n" ]; then
   echo -n "Press Enter when ready..."; read
 fi
-DEVICE="/dev/`TERM=none ls /dev/|grep tty.usbmodem`"
+pkill -f SCREEN
+DEVICE="`ls /dev/tty.usbmodem* | tail -1`"
 screen ${DEVICE} 115200
 reset
