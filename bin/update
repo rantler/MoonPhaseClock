@@ -92,5 +92,12 @@ done
 # bin/deploy
 BUILD_PATH="../../Circuit Python/Moon Clock/build"
 
+echo "Done!"
+
+# macOS tags every file it writes with com.apple.provenance and stores that tag on the board's FAT drive as a 4K "._"
+# file next to each real file. That can't be prevented (cp -X doesn't help), so delete them afterwards to save space.
+echo -n "Copying to board (this can take a few minutes)..."
 rsync -aq "${BUILD_PATH}/" /Volumes/CIRCUITPY
+find /Volumes/CIRCUITPY -name '._*' -delete 2>/dev/null
+sync
 echo "Done!"

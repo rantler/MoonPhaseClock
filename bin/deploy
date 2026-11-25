@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
 BUILD_PATH="../../Circuit Python/Moon Clock/build"
 
+# Copies only files that changed. macOS tags every file it writes with com.apple.provenance and stores that tag on the
+# board's FAT drive as a 4K "._" file next to each real file, so delete those afterwards to save space.
 rsync -av "${BUILD_PATH}/" /Volumes/CIRCUITPY
+find /Volumes/CIRCUITPY -name '._*' -delete 2>/dev/null
+sync
+echo "Done!"

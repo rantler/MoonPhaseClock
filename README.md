@@ -76,6 +76,11 @@ directory as well as a `deploy` script that copies the files from the `build` di
 program. There is also a simple `shell` command that starts up a `screen` session to monitor the logs and interact with
 the Python REPL.
 
+`update` erases the board and rewrites every file, which is slow on recent macOS versions, so prefer `build` followed by
+`deploy` for code-only changes (rsync copies only what changed). Both scripts delete the 4K `._` files macOS creates
+next to every file it writes to `CIRCUITPY`; they can't be prevented, but removing them frees about 600K on the 2MB
+drive.
+
 ## Developer notes
 
 ### `SolarEphemera` class
