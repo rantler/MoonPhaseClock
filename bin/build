@@ -32,6 +32,7 @@ for file in \
   boot.py \
   code.py \
   color.py \
+  ephemeris.py \
   fonts \
   moon \
   secrets.py \

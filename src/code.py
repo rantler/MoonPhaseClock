@@ -1,9 +1,8 @@
 import gc
 
-VERSION = '1.8.1.7'
+VERSION = '1.9.0.0'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
-import json
 import math
 import time
 
@@ -18,6 +17,7 @@ from rtc import RTC
 from supervisor import reload
 
 import color
+from ephemeris import Ephemeris
 
 from adafruit_bitmap_font import bitmap_font
 from adafruit_display_text.label import Label
@@ -352,192 +352,52 @@ def format_utc_offset(offset_str):
         minutes = val % 100
         return '{}{:02d}:{:02d}'.format(sign, hours, minutes)
 
-def fetch_url_with_retry(url, max_retries=3, delay=3):
+def tz_hours_from_offset(offset_str):
     """
-    Fetch a URL via ESP32, retrying up to max_retries times on failure.
+    Convert a UTC offset string such as "-800", "-08:00", "+530" or "+05:30" to float hours (e.g. -8.0, 5.5)
     """
-    attempt = 1
-    while attempt <= max_retries:
-        print('[Attempt {}/{}] Fetching: {}'.format(attempt, max_retries, url))
-        try:
-            data = wifi.fetch_data(url)
-            print('Success!')
-            return data
-        except Exception as e:
-            print('Request failed: {}'.format(e))
-            if attempt < max_retries:
-                print('Retrying in {}s...'.format(delay))
-                time.sleep(delay)
-            else:
-                print('All retries failed.')
-                return None
-        attempt += 1
-
-def tz_hours_from_offset(utc_offset):
-    """
-    Convert a UTC offset string to an integer tz for USNO API.
-    Supports "-07:00", "-0700", "-7", "+05:30" etc.
-    Only hours are returned; minutes are ignored.
-    Valid USNO tz range: -12 <= tz <= 14
-    """
-    utc_offset = utc_offset.replace(':', '')
-    if utc_offset.startswith('-'):
-        sign = -1
-        digits = utc_offset[1:]
-    elif utc_offset.startswith('+'):
-        sign = 1
-        digits = utc_offset[1:]
-    else:
-        sign = 1
-        digits = utc_offset
-
-    if len(digits) >= 3:
-        hours = int(digits[:-2]) * sign
-    else:
-        hours = int(digits) * sign
-
-    if hours < -12 or hours > 14:
-        raise ValueError("tz offset out-of-bounds for USNO API: {}".format(hours))
-
-    return hours
+    offset_str = offset_str.strip().replace(':', '')
+    sign = -1 if offset_str.startswith('-') else 1
+    digits = offset_str.lstrip('+-')
+    if len(digits) <= 2:
+        return sign * int(digits)
+    return sign * (int(digits[:-2]) + int(digits[-2:]) / 60)
 
 ########################################################################################################################
 
 class SolarEphemera:
-    global latitude, longitude, utc_offset, moon_phase
+    """
+    Sun and moon ephemera for one local day, computed on-device (see ephemeris.py).
+    Event times are epoch seconds (local time) or None when the event does not occur that day.
+    """
 
     def __init__(self, datetime):
-        self.sunrise = None
-        self.sunset = None
-        self.moonrise = None
-        self.moonset = None
-        self.percent = None
         self.datetime = datetime
+        self.sunrise = self.sunset = self.moonrise = self.moonset = None
+        self.percent = 100 # Default to full moon
         self.phase = None
 
-        date_str = "{:04d}-{:02d}-{:02d}".format(datetime.tm_year, datetime.tm_mon, datetime.tm_mday)
-        url = "https://aa.usno.navy.mil/api/rstt/oneday?date={}&coords={},{}&tz={}".format(
-            date_str, latitude, longitude, tz_hours_from_offset(utc_offset)
-        )
-
-        # Interesting fields: isdst, curphase
-        print("Fetching daily sun & moon data via USNO AA for {}".format(date_str))
-        data_str = fetch_url_with_retry(url, max_retries=3, delay=3)
-        if data_str is None:
-            print("Failed to fetch USNO data. Leaving ephemera empty.")
+        print('Computing sun & moon ephemera for {:04d}-{:02d}-{:02d}'.format(datetime.tm_year, datetime.tm_mon, datetime.tm_mday))
+        try:
+            e = Ephemeris(datetime.tm_year, datetime.tm_mon, datetime.tm_mday,
+                          float(latitude), float(longitude), tz_hours_from_offset(utc_offset))
+        except Exception as ex:
+            print('Failed to compute ephemera: {}'.format(ex))
             return
 
-        try:
-            raw = json.loads(data_str)
-            data = raw['properties']['data']
-        except Exception as e:
-            print("Failed to parse USNO response: {}".format(e))
-            return
+        self.percent = e.percent
+        self.phase = e.phase
+        self.sunrise = self.epoch(e.sunrise)
+        self.sunset = self.epoch(e.sunset)
+        self.moonrise = self.epoch(e.moonrise)
+        self.moonset = self.epoch(e.moonset)
 
-        # "Waxing Crescent", "Waxing Gibbous", "Waning Crescent", "Waning Gibbous", "New Moon", "Full Moon"
-        self.phase = data.get('curphase', '')
-        # {
-        #       "closestphase": {
-        #         "day": 19,
-        #         "month": 11,
-        #         "phase": "New Moon",
-        #         "time": "22:47",
-        #         "year": 2025
-        #       },
-        #       "curphase": "Waning Crescent",
-        #       "day": 16,
-        #       "day_of_week": "Sunday",
-        #       "fracillum": "10%",
-        #       "isdst": false,
-        #       "label": null,
-        #       "month": 11,
-        #       "moondata": [
-        #         {
-        #           "phen": "Rise",
-        #           "time": "03:43"
-        #         },
-        #         {
-        #           "phen": "Upper Transit",
-        #           "time": "09:20"
-        #         },
-        #         {
-        #           "phen": "Set",
-        #           "time": "14:45"
-        #         }
-        #       ],
-        #       "sundata": [
-        #         {
-        #           "phen": "Begin Civil Twilight",
-        #           "time": "06:43"
-        #         },
-        #         {
-        #           "phen": "Rise",
-        #           "time": "07:17"
-        #         },
-        #         {
-        #           "phen": "Upper Transit",
-        #           "time": "11:54"
-        #         },
-        #         {
-        #           "phen": "Set",
-        #           "time": "16:31"
-        #         },
-        #         {
-        #           "phen": "End Civil Twilight",
-        #           "time": "17:05"
-        #         }
-        #       ],
-        #       "tz": -8.0,
-        #       "year": 2025
-        #     }
-        #   },
-        #   "type": "Feature"
-        # }
-
-        daylight_saving_time = data.get('isdst', False)
-
-        try:
-            self.percent = float(data.get('fracillum', "0%").strip('%'))
-        except Exception as e:
-            print("Failed to parse fracillum: {}".format(e))
-            self.percent = 100 # Default to full moon
-
-        try:
-            for item in data.get('sundata', []):
-                phen = item.get('phen', '')
-                t = self.parse_usno_time(item.get('time'))
-                if phen == 'Rise':
-                    self.sunrise = t
-                elif phen == 'Set':
-                    self.sunset = t
-        except Exception as e:
-            print("Failed to parse sun events: {}".format(e))
-
-        try:
-            for item in data.get('moondata', []):
-                phen = item.get('phen', '')
-                t = self.parse_usno_time(item.get('time'))
-                if phen == 'Rise':
-                    self.moonrise = t
-                elif phen == 'Set':
-                    self.moonset = t
-        except Exception as e:
-            print("Failed to parse moon events: {}".format(e))
-
-    @staticmethod
-    def parse_usno_time(timestr):
-        if not timestr:
+    def epoch(self, minutes):
+        """Convert minutes after local midnight on this ephemera's date to epoch seconds"""
+        if minutes is None:
             return None
-        try:
-            h, m = [int(x) for x in timestr.split(':')]
-            now = time.localtime()
-            t = time.struct_time((
-                now.tm_year, now.tm_mon, now.tm_mday, h, m, 0, -1, -1, -1
-            ))
-            return time.mktime(t)
-        except Exception as e:
-            print("Failed to parse time '{}': {}".format(timestr, e))
-            return None
+        d = self.datetime
+        return time.mktime(time.struct_time((d.tm_year, d.tm_mon, d.tm_mday, minutes // 60, minutes % 60, 0, -1, -1, -1)))
 
 ########################################################################################################################
 

@@ -28,6 +28,7 @@ while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
   echo -n "-"
   sleep 1
 done
+echo
 echo -n "Copying firmware..."
 
 # cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-8.2.5.uf2" /Volumes/MATRIXBOOT/
@@ -75,6 +76,7 @@ for file in \
   boot.py \
   code.py \
   color.py \
+  ephemeris.py \
   fonts \
   moon \
   secrets.py \

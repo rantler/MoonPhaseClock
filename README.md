@@ -1,7 +1,8 @@
 # Moon Phase Clock
 
 Made for Adafruit Matrix Portal: displays current time, lunar phase and time of next moonrise/sunrise or moonset/sunset.
-Requires WiFi internet access. Uses IP geolocation if UTC offset and/or lat/lon not provided in `secrets.py`.
+Requires WiFi internet access for the time of day. Uses IP geolocation if lat/lon are not provided in `secrets.py`.
+Sun and moon ephemera are computed on the board itself, so no astronomy web service is needed.
 
 Written by Phil 'PaintYourDragon' Burgess for Adafruit Industries. MIT license, all text above must be included in any
 redistribution.
@@ -23,6 +24,7 @@ Additional features, documentation, and other changes by Randy Anter (<tantalusr
 * Updated to use version 3.0 of the Sunrise JSON [API](https://docs.api.met.no/doc/formats/SunriseJSON)
 * Provide `bin/reflash` script to handle uploading new Firmware and code to the board
 * Updated to use version 4.0 of the https://aa.usno.navy.mil data services
+* Replaced the USNO service (offline as of November 2026) with on-device sun and moon calculations (`ephemeris.py`)
 
 ## Initial setup
 
@@ -75,22 +77,30 @@ the Python REPL.
 ### `SolarEphemera` class
 
 This class holds the sun and moon ephemera for a given day (`00:00:00` to `23:59:59`). The clock uses two instances --
-one for the current day, and one for the following day.
-
-Sample URLs:
-
-* <https://aa.usno.navy.mil/api/rstt/oneday>
-* <https://aa.usno.navy.mil/api/rstt/oneday?date=2026-11-12&coords=47.608,-122.335&tz=-8>
-
-#### Properties that are used in the API response
+one for the current day, and one for the following day. The values are computed on-device by `ephemeris.py`.
 
 | Property | Description |
 | ---- | ---- |
-| `moonrise` | Epoch time of moon rise within this 24-hour period.
-| `moonset` | Epoch time of moon set within this 24-hour period.
-| `sunrise` | Epoch time of sun rise within this 24-hour period.
-| `sunset` | Epoch time of sun set within this 24-hour period.
-| `moonphase` | Moon phase in degrees which ranges from 0 to 360 (180 is full moon)
+| `moonrise` | Epoch time of moon rise within this 24-hour period, or `None`
+| `moonset` | Epoch time of moon set within this 24-hour period, or `None`
+| `sunrise` | Epoch time of sun rise within this 24-hour period, or `None`
+| `sunset` | Epoch time of sun set within this 24-hour period, or `None`
+| `percent` | Percent of the moon illuminated at local noon
+| `phase` | `New Moon`, `Waxing Crescent`, `Waxing Gibbous`, `Full Moon`, `Waning Gibbous` or `Waning Crescent`
+
+### `ephemeris.py` module
+
+Computes sun/moon rise and set times, illumination and phase name using the low-precision solar theory and truncated
+lunar theory from Jean Meeus' _Astronomical Algorithms_, with the same horizon conventions as the USNO. Results agree
+with PyEphem to within a minute at mid latitudes (checked every few days for 2025-2030 in Seattle, Sydney, Quito and
+Delhi), and reproduce USNO's published times for Seattle. Near the Arctic circle, moon times can be off by a few minutes
+when the moon skims the horizon.
+
+CircuitPython floats on the SAMD51 only carry about 6 significant digits, so the large "days since J2000" part of each
+angle is computed with integer arithmetic and reduced modulo 360 degrees before it is ever converted to a float.
+
+If memory gets tight, `ephemeris.py` can be precompiled with `mpy-cross` (matching the CircuitPython major version) and
+copied to the board as `ephemeris.mpy` instead.
 
 -----
 
@@ -198,83 +208,3 @@ storage.erase_filesystem()
 ```
 
 This will completely erase whatever was in the file system prior, and set it up with a default `boot.py` file.
-
-## USNO Navy service
-
-### Request
-
-```url
-https://aa.usno.navy.mil/api/rstt/oneday
-```
-
-### Result
-
-```json
-{
-  "apiversion": "4.0.1", 
-  "geometry": {
-    "coordinates": [
-      -122.335, 
-      47.608
-    ], 
-    "type": "Point"
-  }, 
-  "properties": {
-    "data": {
-      "closestphase": {
-        "day": 8, 
-        "month": 11, 
-        "phase": "New Moon", 
-        "time": "23:02", 
-        "year": 2026
-      }, 
-      "curphase": "Waxing Crescent", 
-      "day": 12, 
-      "day_of_week": "Thursday", 
-      "fracillum": "11%", 
-      "isdst": false, 
-      "label": null, 
-      "month": 11, 
-      "moondata": [
-        {
-          "phen": "Rise", 
-          "time": "10:59"
-        }, 
-        {
-          "phen": "Upper Transit", 
-          "time": "14:46"
-        }, 
-        {
-          "phen": "Set", 
-          "time": "18:35"
-        }
-      ], 
-      "sundata": [
-        {
-          "phen": "Begin Civil Twilight", 
-          "time": "06:37"
-        }, 
-        {
-          "phen": "Rise", 
-          "time": "07:10"
-        }, 
-        {
-          "phen": "Upper Transit", 
-          "time": "11:54"
-        }, 
-        {
-          "phen": "Set", 
-          "time": "16:36"
-        }, 
-        {
-          "phen": "End Civil Twilight", 
-          "time": "17:09"
-        }
-      ], 
-      "tz": -8.0, 
-      "year": 2026
-    }
-  }, 
-  "type": "Feature"
-}
-```
