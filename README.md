@@ -2,6 +2,7 @@
 
 Made for Adafruit Matrix Portal: displays current time, lunar phase and time of next moonrise/sunrise or moonset/sunset.
 Requires WiFi internet access for the time of day. Uses IP geolocation if lat/lon are not provided in `secrets.py`.
+Adjusts for daylight saving time automatically.
 Sun and moon ephemera are computed on the board itself, so no astronomy web service is needed.
 
 Written by Phil 'PaintYourDragon' Burgess for Adafruit Industries. MIT license, all text above must be included in any
@@ -25,6 +26,7 @@ Additional features, documentation, and other changes by Randy Anter (<tantalusr
 * Provide `bin/reflash` script to handle uploading new Firmware and code to the board
 * Updated to use version 4.0 of the https://aa.usno.navy.mil data services
 * Replaced the USNO service (offline as of November 2026) with on-device sun and moon calculations (`ephemeris.py`)
+* Automatic daylight saving time adjustment (`dst.py`)
 
 ## Initial setup
 
@@ -62,8 +64,10 @@ are not present in the `secrets.py` file, they will be looked up dynamically as 
   * _Both `sleep_time` and `wake_time` must be present in order to take effect_
 * `latitude` - A floating point value representing your location, i.e. 47.57
 * `longitude` - A floating point value representing your location, i.e. -122.38
-* `utc_offset` - A string value representing the difference from GMT / UTC in your timezone, i.e. '-08:00' in PST
-  * _If you leave this blank, the UTC offset will be determined by geolocation based on your IP address_
+* `utc_offset` - A string value representing the _standard_ (winter) difference from GMT / UTC in your timezone, i.e.
+  '-08:00' for Pacific time. Defaults to '-08:00'
+* `dst` - The daylight saving time rule to apply: 'US' (US and Canada, the default), 'EU' (EU and UK), or `None` to
+  disable. The clock switches between standard and daylight time automatically
 
 ### Using the build tools
 
@@ -101,6 +105,12 @@ angle is computed with integer arithmetic and reduced modulo 360 degrees before 
 
 If memory gets tight, `ephemeris.py` can be precompiled with `mpy-cross` (matching the CircuitPython major version) and
 copied to the board as `ephemeris.mpy` instead.
+
+### `dst.py` module
+
+Works out the UTC offset in effect at any moment from the standard offset and the `dst` rule in `secrets.py`. The clock
+applies it every time it syncs with the ESP32, so the displayed time changes at 2:00 AM on transition days, and each
+day's ephemera use that day's offset. Checked against the macOS time zone database every 15 minutes for 2020-2035.
 
 -----
 

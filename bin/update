@@ -76,6 +76,7 @@ for file in \
   boot.py \
   code.py \
   color.py \
+  dst.py \
   ephemeris.py \
   fonts \
   moon \

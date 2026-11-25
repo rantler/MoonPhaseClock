@@ -1,6 +1,6 @@
 import gc
 
-VERSION = '1.9.0.0'
+VERSION = '1.9.1.0'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
 import math
@@ -17,6 +17,7 @@ from rtc import RTC
 from supervisor import reload
 
 import color
+import dst
 from ephemeris import Ephemeris
 
 from adafruit_bitmap_font import bitmap_font
@@ -76,7 +77,9 @@ current_event = NUM_EVENTS
 asleep = False
 latitude = None
 longitude = None
-utc_offset = None
+utc_offset = None       # Offset currently in effect, e.g. '-07:00' during PDT
+std_offset_hours = -8.0 # Standard (winter) offset, from secrets
+dst_rule = 'US'         # Daylight saving rule, from secrets: 'US', 'EU' or None
 esp32_wifi_sync = None
 last_update_sec = None
 brightness = 0.0
@@ -84,22 +87,8 @@ dwell = 10
 
 ########################################################################################################################
 
-def parse_utc_offset(offset_str):
-    """
-    Convert a UTC offset string like '-700' or '-07:00' into (hours, minutes)
-    """
-    offset_str = offset_str.strip()
-    if ':' in offset_str:
-        hours_str, minutes_str = offset_str.split(':')
-    else:
-        # e.g., -700 → -7 hours, 0 minutes
-        val = int(offset_str)
-        hours_str = str(val // 100)
-        minutes_str = str(abs(val) % 100)
-    return int(hours_str), int(minutes_str)
-
 def get_timestamp_from_esp32_wifi():
-    global esp32_wifi_sync
+    global esp32_wifi_sync, utc_offset
 
     retries = 100
     esp_time = None
@@ -119,7 +108,12 @@ def get_timestamp_from_esp32_wifi():
 
     if esp_time:
         esp32_wifi_sync = True
-        adjusted = esp_time[0] + (int(utc_offset) // 100) * 3600
+        hours = dst.offset_hours(esp_time[0], std_offset_hours, dst_rule)
+        offset = format_offset_hours(hours)
+        if offset != utc_offset:
+            print('UTC offset is now {}'.format(offset))
+            utc_offset = offset
+        adjusted = esp_time[0] + int(hours * 3600)
         return time.localtime(adjusted)
     else:
         print('Failed to Sync WiFi with ESP32!')
@@ -304,53 +298,23 @@ def get_lat_long():
         latitude, longitude = wifi.fetch_data('http://www.geoplugin.net/json.gp', json_path = [['geoplugin_latitude'], ['geoplugin_longitude']])
         print('Lat/lon determined from IP geolocation: {0}, {1}'.format(latitude, longitude))
 
-# Try to read the UTC offset from the secrets. If not present, it will be set below via API call
-# https://aa.usno.navy.mil/api/daylightsaving?year=2026
-# {
-#   "apiversion": "4.0.1",
-#   "data": [
-#     {
-#       "day": 8,
-#       "event": "Daylight Saving Time Begins",
-#       "month": 3,
-#       "year": 2026
-#     },
-#     {
-#       "day": 1,
-#       "event": "Daylight Saving Time Ends",
-#       "month": 11,
-#       "year": 2026
-#     }
-#   ]
-# }
 def get_utc_offset():
-    global utc_offset
-    try:
-        utc_offset = secrets['utc_offset']
-        print('UTC offset determined from secrets: ' + utc_offset)
-    except: utc_offset = "-800"   # Default/fallback (-700 is PDT and -800 PST)
-    return
+    """
+    Read the standard (winter) UTC offset and daylight saving rule from secrets. The offset in effect at any moment
+    is then worked out automatically by the dst module.
+    """
+    global std_offset_hours, dst_rule
+    std_offset_hours = tz_hours_from_offset(secrets.get('utc_offset', '-08:00'))
+    dst_rule = secrets.get('dst', 'US')
+    print('Standard UTC offset: {}, daylight saving rule: {}'.format(format_offset_hours(std_offset_hours), dst_rule))
 
-def format_utc_offset(offset_str):
+def format_offset_hours(hours):
     """
-    Convert an offset like '-700', '-07:00', '+530', '+05:30' into standard ±HH:MM
+    Convert float hours such as -7.0 or 5.5 into standard ±HH:MM
     """
-    offset_str = offset_str.strip()
-    if ':' in offset_str:
-        if offset_str[0] in '+-':
-            sign = offset_str[0]
-            hours, minutes = offset_str[1:].split(':')
-        else:
-            sign = '+'
-            hours, minutes = offset_str.split(':')
-        return "{}{:02d}:{:02d}".format(sign, int(hours), int(minutes))
-    else:
-        val = int(offset_str)
-        sign = '-' if val < 0 else '+'
-        val = abs(val)
-        hours = val // 100
-        minutes = val % 100
-        return '{}{:02d}:{:02d}'.format(sign, hours, minutes)
+    sign = '-' if hours < 0 else '+'
+    minutes = int(abs(hours) * 60 + 0.5)
+    return '{}{:02d}:{:02d}'.format(sign, minutes // 60, minutes % 60)
 
 def tz_hours_from_offset(offset_str):
     """
@@ -379,8 +343,8 @@ class SolarEphemera:
 
         print('Computing sun & moon ephemera for {:04d}-{:02d}-{:02d}'.format(datetime.tm_year, datetime.tm_mon, datetime.tm_mday))
         try:
-            e = Ephemeris(datetime.tm_year, datetime.tm_mon, datetime.tm_mday,
-                          float(latitude), float(longitude), tz_hours_from_offset(utc_offset))
+            tz = dst.offset_hours_for_date(datetime.tm_year, datetime.tm_mon, datetime.tm_mday, std_offset_hours, dst_rule)
+            e = Ephemeris(datetime.tm_year, datetime.tm_mon, datetime.tm_mday, float(latitude), float(longitude), tz)
         except Exception as ex:
             print('Failed to compute ephemera: {}'.format(ex))
             return
@@ -586,7 +550,6 @@ days = [
 
 watchdog.timeout = WATCHDOG_TIMEOUT
 watchdog.mode = WatchDogMode.RESET
-should_update_dst = False
 
 ########################################################################################################################
 
@@ -599,17 +562,12 @@ while True:
     if secrets['sleep_time'] != None and secrets['wake_time'] != None: sleep_or_wake()
 
     if local_time.tm_mday == days[TOMORROW].datetime.tm_mday:
-        should_update_dst = True
         datetime = update_time()
         days = [
             SolarEphemera(datetime),
             SolarEphemera(time.localtime(time.mktime(datetime) + 86400))
         ]
         datetime = update_time()
-
-    if local_time.tm_hour == 2 and should_update_dst:
-        get_utc_offset()
-        should_update_dst = False
 
     next_refresh_time = time.time() + REFRESH_DELAY
     while(time.time() < next_refresh_time):
