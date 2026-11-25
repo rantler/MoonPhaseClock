@@ -1,49 +1,35 @@
 #!/usr/bin/env bash
-LIB_PATH="../../Circuit Python/Firmware"
+# Update a board's ESP32 WiFi co-processor firmware, then reinstall CircuitPython. Requires esptool
+# (pip3 install esptool).
+#
+#   bin/reflash         the attached board (asks which when several are attached)
+#   bin/reflash -b 2    board 2 from bin/boards (or a drive name, serial port or serial number)
+set -euo pipefail
+source "$(dirname "$0")/config.sh"
 
-echo -n "DOUBLE-CLICK RESET BUTTON..."
-echo "Press Enter when ready:"
-read
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "."
-  sleep 1
+BOARD="${BOARD:-}"
+while getopts "b:" opt; do
+  case "${opt}" in
+    b) BOARD="${OPTARG}" ;;
+    *) sed -n '2,7p' "$0"; exit 1 ;;
+  esac
 done
-echo
-echo "Loading ESP32 USB Passthrough..."
-cp "${LIB_PATH}/MatrixPortal_M4_ESP32_Passthrough_TinyUSB_2023_07_30.uf2" /Volumes/MATRIXBOOT
 
-sleep 1
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
-  echo -n "."
-  sleep 1
-done
-echo
-sleep 1
+ESPTOOL="$(command -v esptool.py || command -v esptool || true)"
+[ -n "${ESPTOOL}" ] || die "esptool not found. Install it with: pip3 install esptool"
+require_file "${NINA_BIN}"
 
-echo "Uploading ESP32 Firmware..."
-esptool.py --port /dev/cu.usbmodem1421 --before no_reset --baud 115200 write_flash 0 "${LIB_PATH}/NINA_W102-1.7.7.bin"
-echo
-echo "ESP32 Firmware Updated!"
-echo
-echo -n "DOUBLE-CLICK RESET BUTTON..."
-echo "Press Enter when ready:"
-read
+select_boards no
+location="${SELECTED_BOARDS}"
 
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "."
-  sleep 1
-done
-echo
-echo "Copying CircuitPython..."
+flash_uf2 "${location}" "${PASSTHROUGH_UF2}" "ESP32 USB passthrough"
+wait_for_mode "${location}" serial 30 "Waiting for the passthrough serial port"
+port="$(board_get "${location}" cu)"
 
-# cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-8.2.5.uf2" /Volumes/MATRIXBOOT/
-cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-10.0.3.uf2" /Volumes/MATRIXBOOT/
-echo "Done!"
+echo "Uploading ESP32 firmware via ${port}..."
+"${ESPTOOL}" --port "${port}" --before no_reset --baud 115200 write_flash 0 "${NINA_BIN}"
+echo "ESP32 firmware updated"
 
-echo "Restarting..."
-while [ `ls -l /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
-  echo -n "."
-  sleep 1
-done
-echo
-echo "Done!"
+flash_uf2 "${location}" "${CP_UF2}" "CircuitPython ${CP_VERSION}"
+wait_for_mode "${location}" circuitpython 60 "Waiting for CIRCUITPY"
+echo "Done with $(board_label "${location}")"

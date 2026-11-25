@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
-echo "^A^D to detach, ^A^\ to exit"
+# Open a board's serial console (logs and Python REPL).
+#
+#   bin/shell           the attached board (asks which when several are attached)
+#   bin/shell -b 2      board 2 from bin/boards (or a drive name, serial port or serial number)
+#   bin/shell -n        skip the "Press Enter" prompt
+set -euo pipefail
+source "$(dirname "$0")/config.sh"
+
+BOARD="${BOARD:-}"
+PROMPT=yes
+while getopts "b:n" opt; do
+  case "${opt}" in
+    b) BOARD="${OPTARG}" ;;
+    n) PROMPT=no ;;
+    *) sed -n '2,7p' "$0"; exit 1 ;;
+  esac
+done
+
+select_boards no
+DEVICE="$(board_get "${SELECTED_BOARDS}" tty)"
+[ -n "${DEVICE}" ] || die "$(board_label "${SELECTED_BOARDS}") has no serial port right now"
+
+echo "Connecting to $(board_label "${SELECTED_BOARDS}") on ${DEVICE}"
+echo "^A^D to detach, ^A^\\ to exit"
 echo
-if [ ! "${1}" == "-n" ]; then
-  echo -n "Press Enter when ready..."; read
+if [ "${PROMPT}" = yes ]; then
+  echo -n "Press Enter when ready..."
+  read -r
 fi
-pkill -f SCREEN
-DEVICE="`ls /dev/tty.usbmodem* | tail -1`"
-screen ${DEVICE} 115200
+
+pkill -if "screen ${DEVICE}" || true   # Close any earlier session on this board only
+screen "${DEVICE}" 115200 || true
 reset

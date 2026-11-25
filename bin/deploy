@@ -1,9 +1,44 @@
 #!/usr/bin/env bash
-BUILD_PATH="../../Circuit Python/Moon Clock/build"
+# Copy build/ to a board. Only changed files are written.
+#
+#   bin/deploy          the attached board (asks which when several are attached)
+#   bin/deploy -b 2     board 2 from bin/boards (or a drive name, serial port or serial number)
+#   bin/deploy -a       every attached board
+set -euo pipefail
+source "$(dirname "$0")/config.sh"
 
-# Copies only files that changed. macOS tags every file it writes with com.apple.provenance and stores that tag on the
-# board's FAT drive as a 4K "._" file next to each real file, so delete those afterwards to save space.
-rsync -av "${BUILD_PATH}/" /Volumes/CIRCUITPY
-find /Volumes/CIRCUITPY -name '._*' -delete 2>/dev/null
-sync
-echo "Done!"
+BOARD="${BOARD:-}"
+while getopts "ab:" opt; do
+  case "${opt}" in
+    a) BOARD=all ;;
+    b) BOARD="${OPTARG}" ;;
+    *) sed -n '2,7p' "$0"; exit 1 ;;
+  esac
+done
+
+[ -d "${BUILD}" ] || die "No build found. Run bin/build first."
+select_boards yes
+
+for location in ${SELECTED_BOARDS}; do
+  if [ "${BOARD}" = all ] && [ "$(board_get "${location}" mode || true)" != circuitpython ]; then
+    echo "Skipping $(board_label "${location}"): not running CircuitPython"
+    continue
+  fi
+  require_mode "${location}" circuitpython
+  volume="$(board_get "${location}" volume)"
+
+  # Switching between foo.py and foo.mpy: remove the stale twin so the board doesn't import the old one
+  for module in "${MPY_MODULES[@]}"; do
+    if [ -e "${BUILD}/${module}.mpy" ]; then rm -f "${volume}/${module}.py"; else rm -f "${volume}/${module}.mpy"; fi
+  done
+
+  # FAT stores modification times in 2-second steps, hence --modify-window
+  echo "Copying to $(board_label "${location}") at ${volume} (writes are slow on recent macOS)..."
+  rsync -rtv --modify-window=2 "${BUILD}/" "${volume}/"
+
+  # macOS tags every file it writes with com.apple.provenance and stores that tag on the board's FAT drive as a 4K
+  # "._" file next to each real file. That can't be prevented, so delete them to save space.
+  find "${volume}" -name '._*' -delete 2> /dev/null || true
+  sync
+  echo "Done with $(board_label "${location}")"
+done

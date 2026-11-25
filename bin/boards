@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""
+List the Adafruit boards attached over USB, with each board's mode, drive and serial port.
+
+  bin/boards         numbered table for people
+  bin/boards --tsv   tab-separated rows for the other bin/ scripts:
+                     number, location, mode, volume, cu port, tty port, serial number ("-" when empty)
+
+A board is identified by its USB locationID (the physical port it is plugged into), which stays the same while the
+board restarts between CircuitPython, the UF2 bootloader and the ESP32 passthrough firmware.
+"""
+import plistlib
+import re
+import subprocess
+import sys
+
+ADAFRUIT_VENDOR_ID = 0x239A
+
+
+def mounted_volumes():
+    """Map whole-disk BSD names (e.g. 'disk2') to their mount points under /Volumes."""
+    volumes = {}
+    for line in subprocess.run(['mount'], capture_output=True, text=True).stdout.splitlines():
+        m = re.match(r'^/dev/(disk\d+)(?:s\d+)? on (/Volumes/.+?) \(', line)
+        if m:
+            volumes.setdefault(m.group(1), m.group(2))
+    return volumes
+
+
+def find_devices(node, found):
+    """Collect every Adafruit USB device in the registry tree (boards may sit behind hubs)."""
+    if node.get('IOObjectClass') == 'IOUSBHostDevice' and node.get('idVendor') == ADAFRUIT_VENDOR_ID:
+        found.append(node)
+    for child in node.get('IORegistryEntryChildren', []):
+        find_devices(child, found)
+
+
+def subtree_values(node, key, out):
+    if key in node:
+        out.append(node[key])
+    for child in node.get('IORegistryEntryChildren', []):
+        subtree_values(child, key, out)
+    return out
+
+
+def boards():
+    out = subprocess.run(['ioreg', '-a', '-r', '-c', 'IOUSBHostDevice', '-l'], capture_output=True).stdout
+    roots = plistlib.loads(out) if out.strip() else []
+    devices = []
+    for root in roots:
+        find_devices(root, devices)
+
+    volumes = mounted_volumes()
+    rows = {}
+    for dev in devices:
+        location = dev.get('locationID')
+        if location is None or location in rows:
+            continue
+        disks = [name for name in subtree_values(dev, 'BSD Name', []) if re.fullmatch(r'disk\d+', name)]
+        volume = next((volumes[d] for d in disks if d in volumes), '')
+        cu = next(iter(subtree_values(dev, 'IOCalloutDevice', [])), '')
+        tty = next(iter(subtree_values(dev, 'IODialinDevice', [])), '')
+        label = volume.rsplit('/', 1)[-1].upper()
+        if 'BOOT' in label:
+            mode = 'bootloader'
+        elif label.startswith('CIRCUITPY'):
+            mode = 'circuitpython'
+        elif disks:
+            mode = 'mounting'       # Drive present but not mounted (yet)
+        elif cu:
+            mode = 'serial'         # e.g. ESP32 passthrough firmware
+        else:
+            mode = 'unknown'
+        rows[location] = (location, mode, volume, cu, tty, dev.get('USB Serial Number', ''), dev.get('USB Product Name', ''))
+    return [rows[k] for k in sorted(rows)]
+
+
+def main():
+    found = boards()
+    if '--tsv' in sys.argv:
+        for number, row in enumerate(found, 1):
+            print('\t'.join(str(v) if v != '' else '-' for v in (number,) + row[:6]))
+        return
+    if not found:
+        print('No Adafruit boards found on USB')
+        return
+    print('{:<3} {:<14} {:<22} {:<24} {}'.format('#', 'Mode', 'Drive', 'Serial port', 'Board'))
+    for number, (location, mode, volume, cu, tty, serial, product) in enumerate(found, 1):
+        print('{:<3} {:<14} {:<22} {:<24} {} ({})'.format(
+            number, mode, volume.rsplit('/', 1)[-1] or '-', cu or '-', product or '?', serial[:8] or hex(location)))
+
+
+if __name__ == '__main__':
+    main()

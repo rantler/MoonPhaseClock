@@ -1,103 +1,28 @@
 #!/usr/bin/env bash
-# bin/reflash
-LIB_PATH="../../Circuit Python/Firmware"
+# Full reinstall: erase a board's filesystem, flash CircuitPython, then deploy a fresh build.
+#
+#   bin/update          the attached board (asks which when several are attached)
+#   bin/update -b 2     board 2 from bin/boards (or a drive name, serial port or serial number)
+#   bin/update -a       every attached board, one after another
+set -euo pipefail
+source "$(dirname "$0")/config.sh"
 
-if [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; then
-  echo -n "Double-click Reset button"
-fi
-
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "-"
-  sleep 1
-done
-echo
-echo -n "Erasing filesystem..."
-cp "${LIB_PATH}/Matrix_Portal_M4_Erase_Filesystem.uf2" /Volumes/MATRIXBOOT 2>&1 > /dev/null
-if [ $? != 0 ]; then echo "Operation failed. Please try again."
-  exit 1
-fi
-sleep 1
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 1 ]; do
-  echo -n "."
-  sleep 1
-done
-echo "Done!"
-echo -n "Double-click Reset button"
-
-while [ `ls -l /Volumes/|grep MATRIXBOOT|wc -l` == 0 ]; do
-  echo -n "-"
-  sleep 1
-done
-echo
-echo -n "Copying firmware..."
-
-# cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-8.2.5.uf2" /Volumes/MATRIXBOOT/
-# Sometimes fails with "cp: target '/Volumes/MATRIXBOOT/': Permission denied"
-cp "${LIB_PATH}/adafruit-circuitpython-matrixportal_m4-en_US-10.0.3.uf2" /Volumes/MATRIXBOOT/
-echo "Done!"
-
-echo -n "Restarting..."
-while [ `ls -l /Volumes/|grep CIRCUITPY|wc -l` == 0 ]; do
-  echo -n "."
-  sleep 1
-done
-echo "Done!"
-
-# bin/build
-SRC_PATH="../../Circuit Python/Moon Clock/src"
-LIB_PATH="../../Circuit Python/Libraries/adafruit-circuitpython-bundle-10.x-mpy-20251114/lib"
-
-echo -n "Copying files..."
-mkdir -p build/lib
-for lib in \
-  adafruit_bitmap_font \
-  adafruit_bus_device \
-  adafruit_display_text \
-  adafruit_esp32spi \
-  adafruit_fakerequests.mpy \
-  adafruit_io \
-  adafruit_lis3dh.mpy \
-  adafruit_matrixportal \
-  adafruit_minimqtt \
-  adafruit_portalbase \
-  adafruit_requests.mpy \
-  adafruit_ticks.mpy \
-  neopixel.mpy
-do
-  echo -n "."
-  if [ ! -r "${LIB_PATH}/${lib}" ]; then
-    echo "ERROR: Unable to copy: ${LIB_PATH}/${lib}"
-    exit 1
-  fi
-  cp -pr "${LIB_PATH}/${lib}" build/lib
+BOARD="${BOARD:-}"
+while getopts "ab:" opt; do
+  case "${opt}" in
+    a) BOARD=all ;;
+    b) BOARD="${OPTARG}" ;;
+    *) sed -n '2,7p' "$0"; exit 1 ;;
+  esac
 done
 
-for file in \
-  boot.py \
-  code.py \
-  color.py \
-  dst.py \
-  ephemeris.py \
-  fonts \
-  moon \
-  secrets.py \
-  sleeping.bmp \
-  splash-landscape.bmp \
-  splash-portrait.bmp
-do
-  echo -n "."
-  cp -pr "${SRC_PATH}/${file}" build
+select_boards yes
+"${BIN}/build"
+
+for location in ${SELECTED_BOARDS}; do
+  echo "== Updating $(board_label "${location}")"
+  flash_uf2 "${location}" "${ERASE_UF2}" "filesystem eraser"
+  flash_uf2 "${location}" "${CP_UF2}" "CircuitPython ${CP_VERSION}"
+  wait_for_mode "${location}" circuitpython 60 "Waiting for CIRCUITPY"
+  "${BIN}/deploy" -b "${location}"
 done
-
-# bin/deploy
-BUILD_PATH="../../Circuit Python/Moon Clock/build"
-
-echo "Done!"
-
-# macOS tags every file it writes with com.apple.provenance and stores that tag on the board's FAT drive as a 4K "._"
-# file next to each real file. That can't be prevented (cp -X doesn't help), so delete them afterwards to save space.
-echo -n "Copying to board (this can take a few minutes)..."
-rsync -aq "${BUILD_PATH}/" /Volumes/CIRCUITPY
-find /Volumes/CIRCUITPY -name '._*' -delete 2>/dev/null
-sync
-echo "Done!"
