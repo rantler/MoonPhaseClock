@@ -103,6 +103,30 @@ flaky, consider the hardware change below before porting the rest.
 * Settings in `secrets.h` mean re-uploading to change WiFi or location.
 * **ESP32 flakiness may not go away**: WiFiNINA talks to the same NINA firmware on the same co-processor.
 
+## Advisory: display dimming
+
+_Not part of the plan. Recorded for reference; the preferred approach is tinted acrylic (below)._
+
+Neither CircuitPython nor Arduino offers true brightness control out of the box. Both use Adafruit's Protomatter
+library, which makes 6-bit color by turning the panel's output-enable (OE) pin fully on for binary-weighted time slots,
+one per color bit, so the OE time is already used up producing color. `setDuty()` only adjusts the HUB clock signal,
+and CircuitPython's `brightness` property is just on/off ("0.0 turns the display off entirely and any other value up to
+1.0 turns the display on fully"). That's why the current code dims by scaling colors, which discards color bits and makes
+dim colors blotchy or shifted.
+
+Options, if dimming is ever wanted after the port:
+
+| Option | How | Tradeoffs |
+| --- | --- | --- |
+| **Tinted acrylic** (preferred) | Smoked/tinted panel in front of the LEDs | Uniform dimming at every level with no loss of color depth, and better contrast because unlit pixels look blacker. No code. Fixed amount, not adjustable |
+| Shorter OE time per bit | Patch `_PM_row_handler` in Protomatter to switch OE off after a fraction of each slot (e.g. with the SAMD51 timer's second compare channel) | True, flicker-free dimming that keeps all 6 bits. Deep dimming is coarse because the shortest slot is near the library's minimum timing. Means keeping a patched copy of the library (roughly 20–40 lines). Practical in Arduino; in CircuitPython it would mean building custom firmware |
+| Frame blanking | Leave OE off for 1 of every N refreshes | Trivial patch, but refresh is at most about 250 Hz, so anything beyond about 50% dimming flickers |
+| Gamma-correct color scaling | Scale colors in perceptual space before they reach the display | Improves on the current approach (colors stay balanced), but still limited by the 6 bits per color |
+| Ambient light sensor | Photoresistor on a spare analog pin | Lets the clock adjust automatically; only useful together with one of the adjustable options |
+
+If an adjustable option is ever wanted, test the OE patch during the Phase 1 spike, since it's the one capability
+CircuitPython can't provide.
+
 ## Alternative: change the hardware instead
 
 Adafruit's **Matrix Portal S3** (ESP32-S3) has WiFi built into the main chip and far more RAM, which removes the
