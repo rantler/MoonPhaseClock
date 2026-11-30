@@ -35,10 +35,10 @@ The project recently became much simpler to port:
 | Images | 100 moon-phase BMPs (32x32, 24-bit), two splash screens (64x32 and 32x64) and a sleeping image (32x32) |
 | Orientation | LIS3DH accelerometer sets the display rotation (landscape or portrait layout) every loop |
 | Time | `esp.get_time()` from the ESP32 (NTP), adjusted by the `dst` module, stored in the RTC |
-| Location | `secrets.py` latitude/longitude, falling back to IP geolocation (geoplugin.net) |
+| Location | Latitude/longitude from `secrets.py` (required) |
 | Ephemera | `ephemeris.py`: sun/moon rise and set, illumination, phase name, for today and tomorrow |
 | UI behavior | Cycles through 8 event displays; flashing colon; animated waxing/waning glyph; fake brightness via color scaling |
-| Sleep/wake | Scheduled `sleep_time`/`wake_time` from secrets; UP/DOWN buttons force wake/sleep, persisted in NVM |
+| Sleep/wake | Scheduled `sleep_time`/`wake_time` from secrets; UP/DOWN buttons force wake/sleep, kept through restarts in backup RAM |
 | Robustness | Watchdog (`WatchDogMode.RESET`, 12 s); exception log to `exceptions.log` then reload |
 | Config | `secrets.py` / `settings.toml` on the board: WiFi credentials, location, UTC offset, DST rule, sleep times |
 
@@ -51,10 +51,10 @@ The project recently became much simpler to port:
 | Images | Convert the BMPs to RGB565 arrays in flash with a build-time script: 100 × 2 KB = ~200 KB for the moon, which fits in the 512 KB of flash. _Alternative:_ draw the phase from the illumination percentage and skip the images | Medium |
 | Orientation | **Adafruit_LIS3DH**; same `atan2` logic; `matrix.setRotation()` | Low |
 | Time | Adafruit's **WiFiNINA** fork, using `WiFi.getTime()` (NTP via the ESP32); keep time with `millis()` between syncs | Low |
-| Location | Hard-code in a `config.h`, or keep the geoplugin fallback with `WiFiClient` and a simple string search | Low |
+| Location | Compile in from `secrets.h` with the other settings | Low |
 | Ephemera, DST | Line-for-line port to C++. The integer "whole days" trick can stay, or use `int64_t` with `float` math; validate with the same PyEphem comparison | Low |
 | UI behavior | Straight port of `update_display` and `display_event`. Positions come from GFX `getTextBounds()` | Medium (tuning by eye) |
-| Sleep/wake | Same logic; persist the forced-sleep flag in RAM or with **FlashStorage_SAMD** | Low |
+| Sleep/wake | Same logic; keep the button override in the SAMD51's backup RAM, which survives restarts but not a loss of power | Low |
 | Robustness | **Adafruit_SleepyDog** for the watchdog; log to Serial instead of a file | Low |
 | Config | `secrets.h` (git-ignored) with a `secrets-example.h`, compiled in. Changing WiFi or location then needs a re-upload; acceptable for a personal clock | Low |
 
@@ -139,4 +139,3 @@ Phase 2.
 1. Keep runtime-editable settings (WiFi, location) on the board, or is compiling them in acceptable?
 2. Keep the 100 moon images, or draw the phase procedurally (smaller, smoother, any illumination value)?
 3. Stay on the Matrix Portal M4, or move to the Matrix Portal S3?
-4. Is the IP-geolocation fallback still wanted, given that latitude and longitude are always set in practice?

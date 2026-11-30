@@ -3,19 +3,29 @@
 set -euo pipefail
 source "$(dirname "$0")/config.sh"
 
-[ -d "${LIB_SRC}" ] || die "Library bundle not found: ${LIB_SRC} (unzip ${BUNDLE}.zip there, or update BUNDLE in bin/config.sh)"
+require_file "${BUNDLE_ZIP}"
+for file in "${FILES[@]}"; do require_file "${SRC}/${file}"; done
 
 rm -rf "${BUILD}"
-mkdir -p "${BUILD}/lib"
+mkdir -p "${BUILD}"
 
 echo -n "Building..."
+# Extract just the libraries the clock needs. unzip keeps their timestamps, so deploy only copies what changed
+members=()
 for lib in "${LIBS[@]}"; do
-  require_file "${LIB_SRC}/${lib}"
-  cp -pR "${LIB_SRC}/${lib}" "${BUILD}/lib/"
+  case "${lib}" in
+    *.mpy) members+=("${BUNDLE}/lib/${lib}") ;;
+    *) members+=("${BUNDLE}/lib/${lib}/*") ;;
+  esac
+done
+unzip -q "${BUNDLE_ZIP}" "${members[@]}" -d "${BUILD}/bundle" || die "Could not extract the libraries from ${BUNDLE_ZIP}"
+mv "${BUILD}/bundle/${BUNDLE}/lib" "${BUILD}/lib"
+rm -rf "${BUILD}/bundle"
+for lib in "${LIBS[@]}"; do
+  require_file "${BUILD}/lib/${lib}"
   echo -n "."
 done
 for file in "${FILES[@]}"; do
-  require_file "${SRC}/${file}"
   cp -pR "${SRC}/${file}" "${BUILD}/"
   echo -n "."
 done

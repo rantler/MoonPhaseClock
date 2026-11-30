@@ -1,245 +1,298 @@
 # Moon Phase Clock
 
-Made for Adafruit Matrix Portal: displays current time, lunar phase and time of next moonrise/sunrise or moonset/sunset.
-Requires WiFi internet access for the time of day. Uses IP geolocation if lat/lon are not provided in `secrets.py`.
-Adjusts for daylight saving time automatically.
-Sun and moon ephemera are computed on the board itself, so no astronomy web service is needed.
+A clock for the Adafruit Matrix Portal M4 and a 64x32 LED matrix. It shows the time, the date, the current phase of the
+moon, and when the sun and moon rise and set today and tomorrow.
 
-Written by Phil 'PaintYourDragon' Burgess for Adafruit Industries. MIT license, all text above must be included in any
-redistribution.
+The board calculates the sun and moon data itself. It uses WiFi only to get the time, and needs no web APIs or accounts.
 
-## Supported buttons
+## Features
 
-* `UP` button forces the clock to wake
-* `DOWN` button forces the clock to sleep
-* `RESET` button resets the board - double-click to prepare for loading new UF2 firmware
+* Moon image and percent illuminated, with an animated waxing or waning indicator
+* Sunrise, sunset, moonrise and moonset times for today and tomorrow
+* Landscape and portrait layouts, chosen automatically from the board's orientation
+* Automatic daylight saving time for the US, Canada, EU and UK
+* Scheduled sleep hours, with buttons to sleep or wake the clock at any time
+* Automatic restart if the clock stops responding, e.g. when a network request hangs
+* Scripts to build, deploy and flash one or more boards
 
------
-Additional features, documentation, and other changes by Randy Anter (<tantalusrur@gmail.com>).
+## How it works
 
-* Support for portrait/landscape for event time format
-* Add support for moon/sun rise/set for today/tomorrow
-* Add support or sleep mode during certain hours of the night
-* Add global-ish brightness control (fake, but somewhat helpful)
-* Code simplification, formatting and readability improvements
-* Updated to use version 3.0 of the Sunrise JSON [API](https://docs.api.met.no/doc/formats/SunriseJSON)
-* Provide `bin/` scripts to build, deploy, and flash firmware to the board
-* Updated to use version 4.0 of the https://aa.usno.navy.mil data services
-* Replaced the USNO service (offline as of November 2026) with on-device sun and moon calculations (`ephemeris.py`)
-* Automatic daylight saving time adjustment (`dst.py`)
+### Display
 
-## Initial setup
+| Element | Behavior |
+| --- | --- |
+| Moon | One of 100 images, chosen from the day's illumination and phase |
+| Percent | Illumination at local noon, as a whole percent (e.g. `65.0%`). 99% and above shows as `100%` |
+| Phase indicator | In the top-left corner: a brightening `+` while waxing or a dimming `-` while waning. Hidden at new and full moon |
+| Time | 12-hour, with a flashing colon |
+| Date | Month and day, e.g. `11-29` |
+| Events | Cycles through all eight rise and set times, about 3 seconds each, in 24-hour time |
 
-### Installing the CircuitPython firmware
+Event colors and arrows show what each time means:
 
-Download the CircuitPython firmware here <https://circuitpython.org/board/matrixportal_m4/>. This build of the clock
-uses version `10.0.3` which can be found in the file named `adafruit-circuitpython-matrixportal_m4-en_US-10.0.3.uf2`.
-Put it in the `Firmware` folder next to this project (i.e. `../Firmware`), along with the filesystem eraser, ESP32
-passthrough and NINA firmware files named in `bin/config.sh`.
+* Sun events are yellow and moon events are grey-blue
+* `↑` is a rise today and `↓` is a set today
+* `↟` is a rise tomorrow and `↡` is a set tomorrow
+* `--:--` means the event doesn't happen that day. For example, the moon doesn't rise on some days
 
-### Installing the libraries
+The clock checks its orientation about every 3 seconds and switches layouts when it's turned.
 
-In addition to the firmware, you'll also need to download the appropriate version of the shared libraries. This build of
-the clock uses the `10.x` bundle of the libraries which can be found at
-[circuitpython.org](https://circuitpython.org/board/matrixportal_m4/) or on
-[GitHub](https://github.com/adafruit/Adafruit_CircuitPython_Bundle/releases). There may be a newer version but check to
-make sure that it is compatible with version `10.x` of the firmware to ensure compatibility.
+### Time and sun/moon data
 
-Unzip the bundle into the `Libraries` folder next to this project (i.e. `../Libraries`). The `bin/build` script copies
-the libraries the clock needs from there. _If you use a different bundle, update `BUNDLE` in `bin/config.sh`._
+* The ESP32 provides the time in UTC, and the clock syncs with it about every 3 seconds
+* The clock adds your UTC offset and applies your daylight saving rule, so it changes by itself on transition days
+* Sun and moon data for today and tomorrow is calculated at startup and again after midnight. At mid latitudes, rise and
+  set times are typically accurate to within a minute
 
-### Setup secrets for WiFi connectivity
+### Buttons and sleep
 
-First, copy or rename the `secrets-example.py` file to `secrets.py`, then update the following required properties in
-the in order for the clock to function correctly:
+| Button | Behavior |
+| --- | --- |
+| `DOWN` | Sleeps until you press `UP`, even past the scheduled wake time |
+| `UP` | Wakes the clock and cancels `DOWN`. During sleep hours, the clock stays awake until they end, then follows its schedule again the next night |
+| `RESET` | Restarts the board. Double-click to enter the bootloader and load new UF2 firmware |
 
-* `ssid` - A floating point value representing your location, i.e., 'MyWiFiNetwork'
-* `password` - A floating point value representing your location, i.e. 'WiFiPassword'
+* While asleep, the clock shows a very dark image
+* `UP` and `DOWN` take effect when released. If the clock is busy syncing, hold the button for a second or two, but not
+  as long as 12 seconds, or the watchdog will restart the board
+* Button choices are kept through restarts, including watchdog restarts and the `RESET` button. Unplugging the clock
+  clears them, and it goes back to its schedule
+* Sleep hours can cross midnight, e.g. `23:30` to `06:00`
+* The buttons work even if scheduled sleep is turned off
 
-The following _optional_ properties can sometimes be helpful to set manually are shown below. If any of these properties
-are not present in the `secrets.py` file, they will be looked up dynamically as needed.
+### Startup and recovery
 
-* `sleep_time` - An string value representing the hour and minute at which the clock should sleep, e.g. '23:59'
-* `wake_time` - An string value representing the hour and minute at which the clock should awake, e.g. '06:00'
-  * _Both `sleep_time` and `wake_time` must be present in order to take effect_
-* `latitude` - A floating point value representing your location, i.e. 47.57
-* `longitude` - A floating point value representing your location, i.e. -122.38
-* `utc_offset` - A string value representing the _standard_ (winter) difference from GMT / UTC in your timezone, i.e.
-  '-08:00' for Pacific time. Defaults to '-08:00'
-* `dst` - The daylight saving time rule to apply: 'US' (US and Canada, the default), 'EU' (EU and UK), or `None` to
-  disable. The clock switches between standard and daylight time automatically
+* If latitude or longitude is missing, the clock stops at startup and reports the error on the serial console
+* It can take several tries to connect to WiFi and get the time. If there's still no time after 100 tries, the clock
+  starts with the board's own clock, which may be wrong
+* Once the clock is running, a 12-second watchdog restarts the board if it stops responding
 
-### Using the build tools
+## Setup
 
-The scripts in `bin` can be run from any folder. Versions, file lists and paths live in one place, `bin/config.sh`.
+### 1. Firmware and libraries
+
+The clock uses CircuitPython 10.0.3 and the matching 10.x library bundle. Both are included in this repo, so there's
+nothing to download. The bundle stays zipped: `bin/build` extracts only the libraries the clock needs.
+
+To use newer versions:
+
+1. Download the [firmware](https://circuitpython.org/board/matrixportal_m4/) to `Firmware`
+2. Download the `mpy` [library bundle](https://github.com/adafruit/Adafruit_CircuitPython_Bundle/releases) zip for the
+   same major version to `Libraries`, and leave it zipped
+3. Update `CP_VERSION` and `BUNDLE` (the zip's name without `.zip`) in `bin/config.sh`
+
+### 2. Settings
+
+Copy `src/secrets-example.py` to `src/secrets.py` and fill in the settings below.
+
+| Setting | Required | Description |
+| --- | --- | --- |
+| `ssid` | Yes | WiFi network name |
+| `password` | Yes | WiFi password |
+| `latitude` | Yes | Decimal degrees, positive for north, e.g. `47.608` |
+| `longitude` | Yes | Decimal degrees, positive for east, e.g. `-122.335` |
+| `sleep_time` | No | When to sleep, in 24-hour time, e.g. `'23:30'`. Leave out either time to turn off scheduled sleep |
+| `wake_time` | No | When to wake, in 24-hour time, e.g. `'06:00'` |
+| `utc_offset` | No | _Standard_ (winter) UTC offset. Defaults to `'-08:00'` (Pacific time) |
+| `dst` | No | Daylight saving rule: `'US'` (US and Canada, the default), `'EU'` (EU and UK) or `None` |
+
+The build also needs a `src/settings.toml` file. `code.py` doesn't read it, so if you don't have one, create an empty
+file. Git ignores both `secrets.py` and `settings.toml`, but both are copied to the board.
+
+### 3. Install
+
+For a new board, or to reinstall everything, run `bin/update`. **This erases the board's drive.**
+
+After that, deploy changes to code or settings with:
+
+```sh
+bin/build && bin/deploy
+```
+
+This is much faster than `bin/update`, because it copies only the files that changed.
+
+## Tools
+
+You can run these scripts from any folder. Their versions, file lists and paths are set in `bin/config.sh`.
 
 | Script | What it does |
 | --- | --- |
-| `bin/boards` | Lists the attached boards with a number, mode (`circuitpython`, `bootloader`, `serial` for ESP32 passthrough), drive and serial port |
-| `bin/build` | Assembles a clean `build` folder from `src` and the library bundle. If an `mpy-cross` matching the CircuitPython major version is installed, also compiles `color`, `dst` and `ephemeris` to `.mpy` to save RAM |
-| `bin/deploy` | Copies `build` to the board with `rsync`, writing only files that changed |
-| `bin/update` | Full reinstall: erases the board, flashes CircuitPython, then runs `build` and `deploy` |
-| `bin/reflash` | Updates the ESP32 WiFi firmware (needs `pip3 install esptool`), then flashes CircuitPython |
-| `bin/shell` | Opens the board's serial console in `screen` to watch logs and use the Python REPL (`-n` skips the prompt) |
+| `bin/boards` | Lists attached boards with their number, mode, drive and serial port |
+| `bin/build` | Creates a clean `build` folder from `src` and the library bundle. If a matching `mpy-cross` is installed, it also compiles `color`, `dst` and `ephemeris` to save memory |
+| `bin/deploy` | Copies changed files from `build` to the board |
+| `bin/update` | Builds the clock, erases the board, flashes CircuitPython, then deploys |
+| `bin/reflash` | Updates the ESP32 WiFi firmware, then flashes CircuitPython. Needs `esptool` (`pip3 install esptool`) |
+| `bin/shell` | Opens the serial console for logs and the Python REPL. `-n` skips the prompt |
 
-#### Multiple boards
+### Multiple boards
 
-`deploy`, `update`, `reflash` and `shell` work on one board when only one is attached. When several are attached, they
-show the `bin/boards` list and ask which one (`deploy` and `update` also accept `a` for all). To skip the question:
+If only one board is attached, the scripts use it. If there are several, `deploy`, `update`, `reflash` and `shell` ask
+which one to use. To skip the question:
 
-* `-b <board>` picks a board by its number in `bin/boards`, its drive name (e.g. `"CIRCUITPY 1"`), its serial port
-  (e.g. `14301`) or the start of its serial number. Setting `BOARD=<board>` in the environment does the same
-* `-a` picks every attached board (`deploy` and `update` only). `deploy -a` skips boards not running CircuitPython
+* `-b <board>` chooses a board by its number in `bin/boards`, drive name (e.g. `"CIRCUITPY 1"`), serial port (e.g.
+  `14301`) or at least the first 4 characters of its serial number. You can also set `BOARD=<board>` in the environment
+* `-a` chooses every board (`deploy` and `update` only). `deploy -a` skips boards that aren't running CircuitPython
 
-Boards are tracked by the USB port they're plugged into, so while flashing, the scripts wait for the board you chose to
-enter its bootloader, even if other boards are attached. Numbers in `bin/boards` follow USB port order, so they stay the
-same as long as the boards stay in the same ports.
+The scripts track boards by USB port, so a board is still recognized when it restarts in another mode. Board numbers
+stay the same as long as the same boards stay in the same ports.
 
-For code-only changes, use `bin/build && bin/deploy`. `update` rewrites every file, which is slow on recent macOS
-versions. Both `deploy` and `update` delete the 4K `._` files macOS creates next to every file it writes to
-`CIRCUITPY`; they can't be prevented, but removing them frees about 600K on the 2MB drive.
+## Credits and license
 
-`src/settings.toml` (like `src/secrets.py`) holds WiFi credentials, so it is ignored by git but copied to the board.
+Based on the Moon Phase Clock by Phil 'PaintYourDragon' Burgess for Adafruit Industries. Additional features,
+documentation and other changes by Randy Anter (<tantalusrur@gmail.com>).
 
-## Developer notes
+This is the original notice, kept as its license requires. Its description is of the original clock, not this version:
 
-### `SolarEphemera` class
+> Made for Adafruit Matrix Portal: displays current time, lunar phase and time of next moonrise/sunrise or
+> moonset/sunset. Requires WiFi internet access. Uses IP geolocation if timezone and/or lat/lon not provided in
+> `secrets.py`.
+>
+> Written by Phil 'PaintYourDragon' Burgess for Adafruit Industries. MIT license, all text above must be included in any
+> redistribution.
 
-This class holds the sun and moon ephemera for a given day (`00:00:00` to `23:59:59`). The clock uses two instances --
-one for the current day, and one for the following day. The values are computed on-device by `ephemeris.py`.
+## Legacy and history
+
+This section covers how the project got here, along with implementation notes and troubleshooting tips. Notes about
+older versions are marked as such.
+
+For a possible next step, see the [plan for porting the clock to Arduino](docs/arduino-port-plan.md). For the board's
+pins, see Adafruit's [pinout diagram](docs/matrixportal-m4-pinout.png).
+
+### Timeline
+
+| Date | Change |
+| --- | --- |
+| July 2022 | Moved from an older repo, with portrait and landscape layouts, events for today and tomorrow, sleep hours, simulated brightness control and simpler code. Used met.no for sun and moon data, and worldtimeapi.org for the time |
+| August 2022 | Added the sleep and wake buttons and the `reflash` script. Began getting the time from the ESP32 |
+| September 2023 | Added the watchdog. Sleep settings changed from hours to `HH:MM` times |
+| November 2025 | Moved to CircuitPython 10. Replaced met.no (by then on version 3.0 of its [Sunrise API](https://docs.api.met.no/doc/formats/SunriseJSON)) with version 4.0 of the [USNO](https://aa.usno.navy.mil) data services. Added the waxing/waning indicator |
+| November 2026 | USNO went offline, so sun and moon data moved onto the board. Added automatic daylight saving time and support for multiple boards. Fixed the sleep schedule undoing button presses, kept them through restarts, and let sleep hours cross midnight. Removed the location lookup after geoplugin.net ended its free service, along with `src/clock.py`, an unused copy of version 1.6.3.5. The scripts now use the firmware and libraries in this repo |
+
+### Implementation notes
+
+#### Sun and moon calculations (`ephemeris.py`)
+
+Rise and set times, illumination and phase names come from the low-precision solar theory and truncated lunar theory in
+Jean Meeus' _Astronomical Algorithms_, using the same horizon conventions as USNO. In checks every few days for
+2025-2030, results were within a minute of PyEphem for Seattle, Sydney, Quito and Delhi. They also matched USNO's
+published times for Seattle. Near the Arctic Circle, moon times can be off by a few minutes when the moon skims the
+horizon.
+
+CircuitPython floats on the SAMD51 have only about 6 significant digits. To stay accurate, the large "days since J2000"
+part of each angle is calculated with integers and reduced to within 360 degrees before it's converted to a float.
+
+#### Daylight saving time (`dst.py`)
+
+This module uses the standard UTC offset and the `dst` rule to find the offset at any moment. The clock applies it at
+every time sync, and each day's sun and moon times use that day's offset at local noon. The results matched the macOS
+time zone database at every 15-minute step for 2020-2035 in the six zones tested.
+
+#### `SolarEphemera` class
+
+Holds the sun and moon data for one local day. The clock keeps two: one for today and one for tomorrow.
 
 | Property | Description |
-| ---- | ---- |
-| `moonrise` | Epoch time of moon rise within this 24-hour period, or `None`
-| `moonset` | Epoch time of moon set within this 24-hour period, or `None`
-| `sunrise` | Epoch time of sun rise within this 24-hour period, or `None`
-| `sunset` | Epoch time of sun set within this 24-hour period, or `None`
-| `percent` | Percent of the moon illuminated at local noon
-| `phase` | `New Moon`, `Waxing Crescent`, `Waxing Gibbous`, `Full Moon`, `Waning Gibbous` or `Waning Crescent`
+| --- | --- |
+| `sunrise`, `sunset`, `moonrise`, `moonset` | Local time of the event in epoch seconds, or `None` if it doesn't happen that day |
+| `percent` | Percent of the moon illuminated at local noon |
+| `phase` | `New Moon`, `Waxing Crescent`, `Waxing Gibbous`, `Full Moon`, `Waning Gibbous` or `Waning Crescent` |
 
-### `ephemeris.py` module
+#### Other functions in `code.py`
 
-Computes sun/moon rise and set times, illumination and phase name using the low-precision solar theory and truncated
-lunar theory from Jean Meeus' _Astronomical Algorithms_, with the same horizon conventions as the USNO. Results agree
-with PyEphem to within a minute at mid latitudes (checked every few days for 2025-2030 in Seattle, Sydney, Quito and
-Delhi), and reproduce USNO's published times for Seattle. Near the Arctic circle, moon times can be off by a few minutes
-when the moon skims the horizon.
+| Function | Description |
+| --- | --- |
+| `update_time` | Syncs with the ESP32, sets the board's clock, and returns local time as a `time.struct_time`. If the sync fails, it returns the board's current time |
+| `hh_mm` | Formats the 12-hour time with its flashing colon |
+| `strftime` | Formats dates and times for the log, since CircuitPython's `time` module doesn't have `strftime` |
+| `display_event` | Draws one rise or set time with its arrow |
+| `parse_time` | _Removed in version 1.9.2.0._ Converted met.no times such as `2023-09-16T20:02-07:00` to a `time.struct_time`, ignoring the UTC offset and setting the seconds to `0` |
 
-CircuitPython floats on the SAMD51 only carry about 6 significant digits, so the large "days since J2000" part of each
-angle is computed with integer arithmetic and reduced modulo 360 degrees before it is ever converted to a float.
+#### Button overrides
 
-If memory gets tight, `ephemeris.py` can be precompiled with `mpy-cross` (matching the CircuitPython major version) and
-copied to the board as `ephemeris.mpy` instead.
+`UP` and `DOWN` presses are stored in the SAMD51's backup RAM (`alarm.sleep_memory`), which is kept through restarts but
+not a loss of power. Its contents are random after power-up, so the saved value only counts if it follows a signature.
 
-### `dst.py` module
+Earlier versions used flash memory (`microcontroller.nvm`) and cleared it at every startup, so a watchdog restart undid
+`DOWN`. `microcontroller.cpu.reset_reason` can't identify watchdog restarts, because CircuitPython 10.0.3 always reports
+`UNKNOWN` on this chip.
 
-Works out the UTC offset in effect at any moment from the standard offset and the `dst` rule in `secrets.py`. The clock
-applies it every time it syncs with the ESP32, so the displayed time changes at 2:00 AM on transition days, and each
-day's ephemera use that day's offset. Checked against the macOS time zone database every 15 minutes for 2020-2035.
+#### Fonts and labels
 
------
+The symbol font doesn't include every glyph. If one is missing, check the font with FontForge or a similar tool.
 
-### `parse_time` method
-
-Given a string of the format `2023-09-16T20:02-07:00` it will convert to and return a `time.struct_time` since
-`strptime()` isn't available here. Callers can invoke `time.mktime()` on the result if epoch seconds is needed instead.
-Time string is assumed local time. The _seconds_ value is always `0` since it is not provided in the MET API Sunrise
-JSON response.
-
-### `update_time` method
-
-Returns current local time as a `time.struct_time`. It determines the current timestamp by using the ESP32 WiFi
-interface.
-
-### `hh_mm` method
-
-Simple time formatter that take a `time_struct` and formats a 12 or 24 hour formatted string which is used to display
-the current time on the clock.
-
-### `strftime` method
-
-Poor man's string formatting function since `stftime` isn't available in the Python `time` library used in
-CircuitPython.
-
-### `display_event` method
-
-Used to format and display the different diurnal events such as moonrise, or sunset. The single-arrow glyphs represent
-today's events, while the double-arrow glyphs represent tomorrow's events.
-
-### Fonts
-
-Not all glyphs are necessarily defined in the symbol font, so check with Font Forge or some other font utility if you
-can't find the glyph you're looking for.
-
-The bounding box calculated by the `adafruit_display_text` module when a label is added to a `displayio.Group`, i.e. via
-the `append` method, is only calculated at that moment. If you want to know the bounding box of dynamically changing
-text, you'll need to reassign the label such that it contains the new text for which you'd like to know the bounding
-box. For example, what is done with the date positioning as shown below (i.e. `bounding_box[2]`):
+In earlier testing, a label's bounding box was only calculated when the label was added to a `displayio.Group`. To
+measure changing text, the clock creates a new label and then reads its `bounding_box`. For example:
 
 ```py
-clock_face[CLOCK_EVENT] = Label(SMALL_FONT, color = EVENT_COLOR, text = event_time, y = EVENT_Y)
-clock_face[CLOCK_EVENT].x = max(CLOCK_GLYPH_X + 6, CENTER_X - clock_face[CLOCK_EVENT].bounding_box[2] // 2)
+clock_face[CLOCK_EVENT] = Label(SMALL_FONT, color=event_color, text=event_time_str)
+clock_face[CLOCK_EVENT].x = max(glyph_x + 6, center_x - clock_face[CLOCK_EVENT].bounding_box[2] // 2)
 ```
 
-### Image conversion
+#### Brightness
 
-Note, the BMP images must be 8-bit indexed color or they will not render. You can use
-[ImageMagick](https://imagemagick.org/index.php), or [ImageScience](https://github.com/seattlerb/image_science) to
-convert an existing BMP file to 8-bit indexed while also resizing it using a command like this one:
+The LED panel makes even dark colors look bright, so the sleeping image is dark enough to look black on a computer
+screen. The panel's brightness can't be finely adjusted in CircuitPython, so the clock uses darker text colors instead.
+The Arduino plan covers [other ways to dim the display](docs/arduino-port-plan.md#advisory-display-dimming).
+
+#### Watchdog
+
+[Intermittent network errors](https://github.com/adafruit/circuitpython/issues/6205), reportedly caused by interaction
+between the ESP32 and the LED matrix, can make requests hang. The watchdog restarts the board when that happens, and it
+can take several restarts for WiFi to become stable. The longest timeout that works appears to be about 12 seconds.
+
+#### Memory
+
+The clock runs close to
+[CircuitPython's memory limit](https://learn.adafruit.com/welcome-to-circuitpython?view=all#what-is-a-memoryerror-3020684-8),
+so adding code can cause a `MemoryError` or inconsistent behavior. In November 2026, version 1.9.1.0 had about 14K of
+RAM free while running. Using `format` instead of joining strings seems to save some memory. Compiling modules with
+`mpy-cross` also helps, and `bin/build` does this automatically if a matching version is installed.
+
+_Older measurements:_ keeping `code.py` under about 19K used to be the rule for avoiding memory errors. It's now about
+22K and runs on CircuitPython 10. An earlier version had this much RAM free:
+
+| Stage | RAM free (bytes) |
+| --- | ---: |
+| Boot | 142,496 |
+| After imports | 74,064 |
+| After all code loaded | 29,504 |
+
+#### Image conversion (older note)
+
+Earlier notes said BMP images had to use 8-bit indexed color. That's out of date: the moon images are now 24-bit, and
+the splash and sleeping images are 32-bit. This is the old command for resizing an image and converting it to 8-bit. It
+uses [ImageMagick](https://imagemagick.org/index.php);
+[ImageScience](https://github.com/seattlerb/image_science) was another option. Set the size to match your image:
 
 ```sh
-convert splash-portrait.bmp -depth 8 -resize 64x32 temp.bmp; mv temp.bmp splash-portrait.bmp
+convert splash-landscape.bmp -depth 8 -resize 64x32 temp.bmp; mv temp.bmp splash-landscape.bmp
 ```
 
-### Sleeping
+### Troubleshooting
 
-In order to reduce the brightness of the display at night, the sleeping image is extremely dark and may appear totally
-black on your computer display depending on your settings. The gamma level of the LED panel is extremely high, so even
-very dark colors can appear bright. You can change the hours during which the display sleeps with in the `settings.py`,
-or disable sleep mode entirely by omitting either the `sleep_time` or `wake_time` values.
+#### Slow copying on macOS
 
-> Note: Fine adjustment of the global brightness of the LED panel is not possible without the use of some kind of PWM
-> library, which at the time of this writing does not exist for the Matrix Portal M4 board.
+Recent macOS versions write to the `CIRCUITPY` drive slowly, so `bin/update` can take several minutes. macOS also adds a
+4K `._` file for every file it writes. This can't be prevented, so `deploy` and `update` delete these files afterward,
+which frees about 600K of the 2MB drive after a full install.
 
-### Memory limitations
+#### Opening the serial console manually
 
-Memory size of this project is approaching the limits of
-[CircuitPython](https://learn.adafruit.com/welcome-to-circuitpython?view=all#what-is-a-memoryerror-3020684-8) so be
-aware that additional code changes can sometimes behave inconsistently and/or result in a `MemoryError`. In my
-experience, the overall size of the `code.py` file can be no larger than around 19K or you'll start encountering
-spurious memory allocation errors. It seems that using the `format` function rather than string concatenation helps
-reduce runtime memory use somewhat. Your mileage may vary...
-
-| Event | RAM free |
-| --- | ---: |
-| boot | 142,496 |
-| after imports | 74,064 |
-| after all code loaded | 29,504 |
-
-### Watchdog
-
-Due to intermittent [errors](https://github.com/adafruit/circuitpython/issues/6205) that are purportedly caused by
-interaction between the ESP32 and the LED matrix, this code now employs a watchdog timer that automatically resets the
-board if any network requests timeout. It can sometimes take several restarts before the WiFi network is stable.
-
-_Note: The **maximum** timeout value for the watchdog appears to be around 12 seconds._
-
-## Helpful hints
-
-To use the `screen` utility on Mac OS you can do this:
+`bin/shell` normally does this for you. To do it yourself, use your board's port from `bin/boards`, replacing `cu` with
+`tty`:
 
 ```sh
 screen /dev/tty.usbmodem1461 115200 ; reset
 ```
 
-> Note: The `reset` command that will be automatically run upon exiting is to fix any terminal output weirdness that can
-> be caused when `screen` exits.
+`reset` fixes any display problems `screen` leaves in the terminal.
 
-To erase the file system on the M4, you can manually run this code in the REPL:
+#### Erasing the drive manually
+
+`bin/update` normally does this for you. To do it yourself, run this in the REPL. **It erases everything on the board's
+drive** and creates a default set of files:
 
 ```py
 import storage
 storage.erase_filesystem()
 ```
-
-This will completely erase whatever was in the file system prior, and set it up with a default `boot.py` file.

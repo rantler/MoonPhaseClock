@@ -1,6 +1,6 @@
 import gc
 
-VERSION = '1.9.1.0'
+VERSION = '1.9.2.0'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
 import math
@@ -12,7 +12,7 @@ import displayio
 from microcontroller import watchdog
 from watchdog import WatchDogMode
 
-from microcontroller import nvm
+from alarm import sleep_memory
 from rtc import RTC
 from supervisor import reload
 
@@ -73,9 +73,13 @@ CLOCK_EVENT = 9
 CLOCK_DATE = 10
 CLOCK_PHASE = 11
 
+# Button overrides of the sleep schedule
+FOLLOW_SCHEDULE = 0
+FORCED_ASLEEP = 1
+FORCED_AWAKE = 2
+
 current_event = NUM_EVENTS
 asleep = False
-forced_awake = False    # UP was pressed during sleeping hours; cleared once they end
 latitude = None
 longitude = None
 utc_offset = None       # Offset currently in effect, e.g. '-07:00' during PDT
@@ -120,47 +124,58 @@ def get_timestamp_from_esp32_wifi():
         print('Failed to Sync WiFi with ESP32!')
         return None
 
-def forced_asleep(): return nvm[0] == 1
+# The override is kept in backup RAM, which survives restarts (e.g. by the watchdog) but not a loss of power. Its
+# contents are random after power-up, so they only count if they start with this signature
+SIGNATURE = b'MOON'
+
+def get_override():
+    return sleep_memory[4] if bytes(sleep_memory[0:4]) == SIGNATURE else FOLLOW_SCHEDULE
+
+def set_override(value):
+    sleep_memory[0:5] = SIGNATURE + bytes([value])
 
 # When forced asleep, the clock will remain sleeping until forced awake
 def sleep(forced = False):
-    global asleep, forced_awake
+    global asleep
+    if forced: set_override(FORCED_ASLEEP)
     if not asleep:
         # CP10: use root_group assignment
         display.root_group = snoozing
         display.refresh()
         asleep = True
-    if forced:
-        forced_awake = False
-        nvm[0:1] = bytes([1])
 
 # When forced awake, will resume sleeping at the next scheduled time, if configured to do so
 def wake(forced = False):
-    global asleep, forced_awake, datetime
+    global asleep, datetime
+    if forced: set_override(FORCED_AWAKE)
     if asleep:
         # CP10: use root_group assignment
         display.root_group = clock_face
         display.refresh()
         asleep = False
         datetime = update_time()
-    if forced:
-        forced_awake = True
-        nvm[0:1] = bytes([0])
+
+def minutes_after_midnight(hh_mm_string):
+    hour, minute = hh_mm_string.split(':')
+    return int(hour) * 60 + int(minute)
 
 # Follow the sleep schedule, unless a button press has overridden it
-def sleep_or_wake():
-    global forced_awake
+def sleep_or_wake(sleep_time, wake_time):
     local_time = time.localtime()
-    time_to_sleep = time.struct_time((local_time.tm_year, local_time.tm_mon, local_time.tm_mday, int(secrets['sleep_time'].split(':')[0]), int(secrets['sleep_time'].split(':')[1]), 0, -1, -1, -1))
-    time_to_wake = time.struct_time((local_time.tm_year, local_time.tm_mon, local_time.tm_mday, int(secrets['wake_time'].split(':')[0]), int(secrets['wake_time'].split(':')[1]), 0, -1, -1, -1))
+    now = local_time.tm_hour * 60 + local_time.tm_min
+    start = minutes_after_midnight(sleep_time)
+    end = minutes_after_midnight(wake_time)
+    if start <= end:
+        sleepy_time = start <= now < end
+    else: # Sleeping hours cross midnight
+        sleepy_time = now >= start or now < end
 
-    sleepy_time = time_to_sleep < time.localtime() < time_to_wake
-    if not sleepy_time: forced_awake = False
-    if not asleep and sleepy_time and not forced_awake:
-        print('Current time is {0} and sleep_time is {1}. Going to sleep...'.format(hh_mm(local_time), hh_mm(time_to_sleep)))
-        sleep() # Prints '...' until wake
-    elif asleep and not sleepy_time and not forced_asleep():
-        print("\nCurrent time is {0} and wake_time is {1}. Waking up...".format(hh_mm(local_time), hh_mm(time_to_wake)))
+    if not sleepy_time and get_override() == FORCED_AWAKE: set_override(FOLLOW_SCHEDULE)
+    if not asleep and sleepy_time and get_override() != FORCED_AWAKE:
+        print('Current time is {0} and sleep_time is {1}. Going to sleep...'.format(hh_mm(local_time), sleep_time))
+        sleep()
+    elif asleep and not sleepy_time and get_override() != FORCED_ASLEEP:
+        print('Current time is {0} and wake_time is {1}. Waking up...'.format(hh_mm(local_time), wake_time))
         wake()
 
 def check_buttons():
@@ -170,30 +185,6 @@ def check_buttons():
     if not pin_up.value:
         while not pin_up.value: pass
         wake(forced = True)
-
-def parse_time(timestring):
-    if timestring == None:
-        return None
-
-    try:
-        date_time = timestring.split('T')
-        year_month_day = date_time[0].split('-')
-        hour_minute = date_time[1].split('+')[0].split('-')[0].split(':')
-    except Exception as e:
-        print('Exception parsing timestring: {0} - {1}'.format(timestring, e))
-        return None
-
-    return time.struct_time(( # Note: Extra parenthesis are needed because struct_time() now takes a tuple
-        int(year_month_day[0]),
-        int(year_month_day[1]),
-        int(year_month_day[2]),
-        int(hour_minute[0]),
-        int(hour_minute[1]),
-        0,  # second not provided by API
-        -1, # day of week
-        -1, # day of year
-        -1  # 1 = Yes, 0 = No, -1 = Unknown
-    ))
 
 def update_time():
     """Sync with ESP32 WiFi and return UTC struct_time"""
@@ -294,16 +285,16 @@ def log_exception_and_restart(e):
         print(str(e))
         reload() # Reboot / restart
 
-# Try to read the latitude/longitude from the secrets. If not present, then use IP geolocation
 def get_lat_long():
+    """
+    Read the required latitude and longitude from secrets, stopping with a clear error if either is missing
+    """
     global latitude, longitude
-    try:
-        latitude = secrets['latitude']
-        longitude = secrets['longitude']
-        print('Lat/lon determined from secrets: {0}, {1}'.format(latitude, longitude))
-    except KeyError:
-        latitude, longitude = wifi.fetch_data('http://www.geoplugin.net/json.gp', json_path = [['geoplugin_latitude'], ['geoplugin_longitude']])
-        print('Lat/lon determined from IP geolocation: {0}, {1}'.format(latitude, longitude))
+    latitude = secrets.get('latitude')
+    longitude = secrets.get('longitude')
+    if latitude is None or longitude is None:
+        raise RuntimeError("Set both 'latitude' and 'longitude' in secrets.py")
+    print('Lat/lon: {0}, {1}'.format(latitude, longitude))
 
 def get_utc_offset():
     """
@@ -503,8 +494,6 @@ pin_down.switch_to_input(pull=Pull.UP)
 pin_up = DigitalInOut(board.BUTTON_UP)
 pin_up.switch_to_input(pull=Pull.UP)
 
-nvm[0:1] = bytes([0])
-
 display = Matrix(bit_depth=BIT_DEPTH).display
 accelerometer = LIS3DH_I2C(busio.I2C(board.SCL, board.SDA), address=0x19)
 accelerometer.acceleration
@@ -525,8 +514,11 @@ except Exception as e:
     clock_face[0].x = (display.width - clock_face[0].bounding_box[2] + 1) // 2
     clock_face[0].y = display.height // 2 - 1
 
-display.root_group = clock_face
-display.refresh()
+if get_override() == FORCED_ASLEEP:
+    sleep() # Stay asleep after a restart
+else:
+    display.root_group = clock_face
+    display.refresh()
 
 for i in range(4): clock_face.append(Label(SMALL_FONT, color=0, text='99.9%', y=-99))
 clock_face.append(Label(SMALL_FONT, color=PERCENT_COLOR, text='99.9%', y=-99))
@@ -537,6 +529,10 @@ clock_face.append(Label(SMALL_FONT, color=0x00FF00, text='24:59', y=-99))
 clock_face.append(Label(SMALL_FONT, color=DATE_COLOR, text='12', y=-99))
 clock_face.append(Label(SMALL_FONT, color=MOON_PHASE_COLOR, text='+', y=-99))
 
+# Check the settings before connecting, so mistakes show up even when WiFi is down
+get_utc_offset()
+get_lat_long()
+
 esp32_cs = DigitalInOut(board.ESP_CS)
 esp32_ready = DigitalInOut(board.ESP_BUSY)
 esp32_reset = DigitalInOut(board.ESP_RESET)
@@ -544,9 +540,6 @@ spi = busio.SPI(board.SCK, board.MOSI, board.MISO)
 esp = adafruit_esp32spi.ESP_SPIcontrol(spi, esp32_cs, esp32_ready, esp32_reset)
 wifi = Network(status_neopixel=board.NEOPIXEL, esp=esp, external_spi=spi, debug=False)
 wifi.connect()
-
-get_utc_offset()
-get_lat_long()
 
 datetime = update_time()
 
@@ -566,7 +559,7 @@ while True:
     watchdog.feed()
     local_time = time.localtime()
 
-    if secrets['sleep_time'] != None and secrets['wake_time'] != None: sleep_or_wake()
+    if secrets.get('sleep_time') and secrets.get('wake_time'): sleep_or_wake(secrets['sleep_time'], secrets['wake_time'])
 
     if local_time.tm_mday == days[TOMORROW].datetime.tm_mday:
         datetime = update_time()

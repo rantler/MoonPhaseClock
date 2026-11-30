@@ -6,8 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${ROOT}/bin"
 SRC="${ROOT}/src"
 BUILD="${ROOT}/build"
-CP_HOME="$(dirname "${ROOT}")"            # The "Circuit Python" folder that holds Firmware/ and Libraries/
-FIRMWARE="${CP_HOME}/Firmware"
+FIRMWARE="${ROOT}/Firmware"
 
 CP_VERSION="10.0.3"
 BUNDLE="adafruit-circuitpython-bundle-10.x-mpy-20251114"
@@ -16,7 +15,7 @@ CP_UF2="${FIRMWARE}/adafruit-circuitpython-matrixportal_m4-en_US-${CP_VERSION}.u
 ERASE_UF2="${FIRMWARE}/Matrix_Portal_M4_Erase_Filesystem.uf2"
 PASSTHROUGH_UF2="${FIRMWARE}/MatrixPortal_M4_ESP32_Passthrough_TinyUSB_2023_07_30.uf2"
 NINA_BIN="${FIRMWARE}/NINA_W102-1.7.7.bin"
-LIB_SRC="${CP_HOME}/Libraries/${BUNDLE}/lib"
+BUNDLE_ZIP="${ROOT}/Libraries/${BUNDLE}.zip"
 
 # Libraries copied from the bundle into lib/
 LIBS=(
