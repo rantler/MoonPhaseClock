@@ -75,6 +75,7 @@ CLOCK_PHASE = 11
 
 current_event = NUM_EVENTS
 asleep = False
+forced_awake = False    # UP was pressed during sleeping hours; cleared once they end
 latitude = None
 longitude = None
 utc_offset = None       # Offset currently in effect, e.g. '-07:00' during PDT
@@ -123,36 +124,42 @@ def forced_asleep(): return nvm[0] == 1
 
 # When forced asleep, the clock will remain sleeping until forced awake
 def sleep(forced = False):
-    global asleep
+    global asleep, forced_awake
     if not asleep:
         # CP10: use root_group assignment
         display.root_group = snoozing
         display.refresh()
         asleep = True
-    if forced: nvm[0:1] = bytes([1])
+    if forced:
+        forced_awake = False
+        nvm[0:1] = bytes([1])
 
-# When forced awake, will resume sleeping at the scheduled time, if configured to do so
+# When forced awake, will resume sleeping at the next scheduled time, if configured to do so
 def wake(forced = False):
-    global asleep, datetime
+    global asleep, forced_awake, datetime
     if asleep:
         # CP10: use root_group assignment
         display.root_group = clock_face
         display.refresh()
         asleep = False
         datetime = update_time()
-    if forced: nvm[0:1] = bytes([0])
+    if forced:
+        forced_awake = True
+        nvm[0:1] = bytes([0])
 
+# Follow the sleep schedule, unless a button press has overridden it
 def sleep_or_wake():
-    global asleep
+    global forced_awake
     local_time = time.localtime()
     time_to_sleep = time.struct_time((local_time.tm_year, local_time.tm_mon, local_time.tm_mday, int(secrets['sleep_time'].split(':')[0]), int(secrets['sleep_time'].split(':')[1]), 0, -1, -1, -1))
     time_to_wake = time.struct_time((local_time.tm_year, local_time.tm_mon, local_time.tm_mday, int(secrets['wake_time'].split(':')[0]), int(secrets['wake_time'].split(':')[1]), 0, -1, -1, -1))
 
     sleepy_time = time_to_sleep < time.localtime() < time_to_wake
-    if not asleep and sleepy_time:
+    if not sleepy_time: forced_awake = False
+    if not asleep and sleepy_time and not forced_awake:
         print('Current time is {0} and sleep_time is {1}. Going to sleep...'.format(hh_mm(local_time), hh_mm(time_to_sleep)))
         sleep() # Prints '...' until wake
-    elif asleep and not sleepy_time:
+    elif asleep and not sleepy_time and not forced_asleep():
         print("\nCurrent time is {0} and wake_time is {1}. Waking up...".format(hh_mm(local_time), hh_mm(time_to_wake)))
         wake()
 
