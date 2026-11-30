@@ -166,7 +166,7 @@ pins, see Adafruit's [pinout diagram](docs/matrixportal-m4-pinout.png).
 | August 2022 | Added the sleep and wake buttons and the `reflash` script. Began getting the time from the ESP32 |
 | September 2023 | Added the watchdog. Sleep settings changed from hours to `HH:MM` times |
 | November 2025 | Moved to CircuitPython 10. Replaced met.no (by then on version 3.0 of its [Sunrise API](https://docs.api.met.no/doc/formats/SunriseJSON)) with version 4.0 of the [USNO](https://aa.usno.navy.mil) data services. Added the waxing/waning indicator |
-| November 2026 | USNO went offline, so sun and moon data moved onto the board. Added automatic daylight saving time and support for multiple boards. Fixed the sleep schedule undoing button presses, kept them through restarts, and let sleep hours cross midnight. Removed the location lookup after geoplugin.net ended its free service, along with `src/clock.py`, an unused copy of version 1.6.3.5. The scripts now use the firmware and libraries in this repo |
+| November 2026 | Version 2.0.0.0. USNO went offline, so sun and moon data moved onto the board. Added automatic daylight saving time and support for multiple boards. Fixed the sleep schedule undoing button presses, kept them through restarts, and let sleep hours cross midnight. Removed the location lookup after geoplugin.net ended its free service, along with `src/clock.py`, an unused copy of version 1.6.3.5. The scripts now use the firmware and libraries in this repo |
 
 ### Implementation notes
 
@@ -244,7 +244,7 @@ can take several restarts for WiFi to become stable. The longest timeout that wo
 
 The clock runs close to
 [CircuitPython's memory limit](https://learn.adafruit.com/welcome-to-circuitpython?view=all#what-is-a-memoryerror-3020684-8),
-so adding code can cause a `MemoryError` or inconsistent behavior. In November 2026, version 1.9.1.0 had about 14K of
+so adding code can cause a `MemoryError` or inconsistent behavior. In November 2026, version 1.9.2.0 had about 15K of
 RAM free while running. Using `format` instead of joining strings seems to save some memory. Compiling modules with
 `mpy-cross` also helps, and `bin/build` does this automatically if a matching version is installed.
 
