@@ -8,7 +8,7 @@ The board calculates the sun and moon data itself. It uses WiFi only to get the 
 ## Features
 
 * Moon image and percent illuminated, with an animated waxing or waning indicator
-* A moon flip-book at the top of each hour
+* A moon flip-book at the top of each hour, and a howling werewolf once each full moon
 * Sunrise, sunset, moonrise and moonset times for today and tomorrow
 * Landscape and portrait layouts, chosen automatically from the board's orientation
 * Automatic daylight saving time for the US, Canada, EU and UK
@@ -24,6 +24,7 @@ The board calculates the sun and moon data itself. It uses WiFi only to get the 
 | --- | --- |
 | Moon | One of 100 images, chosen from the day's illumination and phase |
 | Flip-book | At the top of each hour, the moon runs through a whole lunar month in about 2 seconds and stops back on today's phase. Skipped while the clock is asleep |
+| Werewolf | On the day of each full moon, at the first top of the hour after both moonrise and sunset, a wolf howls `AWOO!` in front of the moon instead of the flip-book. Then it thanks Phil "PaintYourDragon" Burgess, who wrote the original clock. Takes about 8 seconds. If the clock is asleep at that hour, the wolf waits for the next hour it's awake that day |
 | Percent | Illumination at local noon, as a whole percent (e.g. `65.0%`). 99% and above shows as `100%` |
 | Phase indicator | In the top-left corner: a brightening `+` while waxing or a dimming `-` while waning. Hidden at new and full moon |
 | Time | 12-hour, with a flashing colon |
@@ -97,7 +98,7 @@ Copy `src/secrets-example.py` to `src/secrets.py` and fill in the settings below
 | `wake_time` | No | When to wake, in 24-hour time, e.g. `'06:00'` |
 | `utc_offset` | No | _Standard_ (winter) UTC offset. Defaults to `'-08:00'` (Pacific time) |
 | `dst` | No | Daylight saving rule: `'US'` (US and Canada, the default), `'EU'` (EU and UK) or `None` |
-| `flipbook` | No | `False` turns off the moon flip-book at the top of each hour. Defaults to `True` |
+| `flipbook` | No | `False` turns off the moon flip-book and the werewolf at the top of each hour. Defaults to `True` |
 
 The build also needs a `src/settings.toml` file. `code.py` doesn't read it, so if you don't have one, create an empty
 file. Git ignores both `secrets.py` and `settings.toml`, but both are copied to the board.
@@ -170,7 +171,7 @@ pins, see Adafruit's [pinout diagram](docs/matrixportal-m4-pinout.png).
 | September 2023 | Added the watchdog. Sleep settings changed from hours to `HH:MM` times |
 | November 2025 | Moved to CircuitPython 10. Replaced met.no (by then on version 3.0 of its [Sunrise API](https://docs.api.met.no/doc/formats/SunriseJSON)) with version 4.0 of the [USNO](https://aa.usno.navy.mil) data services. Added the waxing/waning indicator |
 | November 2026 | Version 2.0.0.0. USNO went offline, so sun and moon data moved onto the board. Added automatic daylight saving time and support for multiple boards. Fixed the sleep schedule undoing button presses, kept them through restarts, and let sleep hours cross midnight. Removed the location lookup after geoplugin.net ended its free service, along with `src/clock.py`, an unused copy of version 1.6.3.5. The scripts now use the firmware and libraries in this repo |
-| December 2026 | Version 2.1.0.0. Added the moon flip-book at the top of each hour |
+| December 2026 | Version 2.1.0.0. Added the moon flip-book at the top of each hour. Version 2.2.0.0 added the full moon werewolf, a nod to the original author |
 
 ### Implementation notes
 

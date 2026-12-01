@@ -1,6 +1,6 @@
 import gc
 
-VERSION = '2.1.0.0'
+VERSION = '2.2.0.0'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
 import math
@@ -9,6 +9,7 @@ import time
 import board
 import busio
 import displayio
+import terminalio
 from microcontroller import watchdog
 from watchdog import WatchDogMode
 
@@ -44,6 +45,47 @@ NUM_EVENTS = 8
 NUM_MOON_IMAGES = 100   # moon00.bmp (new) to moon50.bmp (full) to moon99.bmp (nearly new again)
 FLIPBOOK_STEP = 4       # Images to skip per flip-book frame, so a whole lunar month takes 100 / 4 = 25 frames
 FLIPBOOK_DELAY = 0.04   # Seconds between flip-book frames, on top of the time it takes to load each image
+WEREWOLF_COLOR = color.adjust_brightness(0xE0D8A0, COLOR_BRIGHTNESS) # (pale moon)
+WEREWOLF_CREDIT = 'Thanks, PaintYourDragon!' # Phil Burgess, who wrote the original Moon Phase Clock
+
+# Werewolf silhouettes, 16 pixels wide, one number per row from the top. Ears, muzzle pointing right, chest, front
+# leg and haunch. Stored as numbers rather than strings to save RAM
+WOLF_SITTING = (
+    0b0000000000000000,
+    0b0000000000000000,
+    0b0000000101000000,
+    0b0000000111100000,
+    0b0000000111111100,
+    0b0000000111111000,
+    0b0000001111100000,
+    0b0000011111100000,
+    0b0000011111110000,
+    0b0000111111110000,
+    0b0000111111111000,
+    0b0001111111111000,
+    0b0001111110111000,
+    0b0011111110111000,
+    0b0111111110111000,
+    0b1111111111011100,
+)
+WOLF_HOWLING = (
+    0b0000000000000010,
+    0b0000000000000110,
+    0b0000000100001110,
+    0b0000000110011100,
+    0b0000000111111100,
+    0b0000001111111000,
+    0b0000001111110000,
+    0b0000011111100000,
+    0b0000011111110000,
+    0b0000111111110000,
+    0b0000111111111000,
+    0b0001111111111000,
+    0b0001111110111000,
+    0b0011111110111000,
+    0b0111111110111000,
+    0b1111111111011100,
+)
 
 TODAY_RISE = '\u2191'   # ↑
 TODAY_SET = '\u2193'    # ↓
@@ -93,6 +135,7 @@ last_update_sec = None
 brightness = 0.0
 dwell = 10
 flipbook_played = False
+howled_day = None
 
 ########################################################################################################################
 
@@ -292,14 +335,98 @@ def play_flipbook():
         display.refresh()
         time.sleep(FLIPBOOK_DELAY)
 
+def draw_werewolf(bitmap, wolf):
+    """
+    Draw a pale full moon with a black hill and a wolf silhouette into a 32x32, 2-color bitmap. Integer math only:
+    the moon's center (15.5, 13.5) and radius 12.5 are doubled to keep them whole
+    """
+    for y in range(32):
+        for x in range(32):
+            in_moon = (2 * x - 31) ** 2 + (2 * y - 27) ** 2 <= 625
+            below_hill = y >= 27 + (x - 20) ** 2 * 3 // 196
+            bitmap[x, y] = 1 if in_moon and not below_hill else 0
+    for row, bits in enumerate(wolf):
+        for col in range(16):
+            if bits & (0x8000 >> col): bitmap[8 + col, 12 + row] = 0
+
+def play_werewolf():
+    """
+    Full moon easter egg: a wolf sits in front of the moon, howls 'AWOO!', and then thanks the original author.
+    Takes about 8 seconds, so it feeds the watchdog as it goes. Scrolls 2 pixels at a time to keep it short
+    """
+    bitmap = displayio.Bitmap(32, 32, 2)
+    palette = displayio.Palette(2)
+    palette[1] = WEREWOLF_COLOR
+    label = Label(terminalio.FONT, color=WEREWOLF_COLOR, text='')
+    # The label goes first, so the scene's black background hides text scrolling behind it in landscape
+    scene = displayio.Group()
+    scene.append(label)
+    scene.append(displayio.TileGrid(bitmap, pixel_shader=palette))
+    if landscape_orientation:
+        text_x, text_y, left_edge = 33, 15, 32
+    else:
+        text_x, text_y, left_edge = 1, 47, 0
+    label.x, label.y = text_x, text_y
+
+    draw_werewolf(bitmap, WOLF_SITTING)
+    display.root_group = scene
+    display.refresh()
+    time.sleep(1)
+    watchdog.feed()
+
+    draw_werewolf(bitmap, WOLF_HOWLING)
+    for n in range(1, 6):
+        label.text = 'AWOO!'[:n]
+        display.refresh()
+        time.sleep(0.25)
+    watchdog.feed()
+    time.sleep(1.5)
+    watchdog.feed()
+
+    draw_werewolf(bitmap, WOLF_SITTING)
+    label.text = WEREWOLF_CREDIT
+    x = display.width
+    step = 0
+    while x > left_edge - label.bounding_box[2]:
+        label.x = x
+        display.refresh()
+        time.sleep(0.03)
+        x -= 2
+        step += 1
+        if step % 10 == 0: watchdog.feed()
+
+    display.root_group = clock_face
+    display.refresh()
+
+def werewolf_time():
+    """
+    True once per full moon day, at the first top of the hour after both the moon has risen and the sun has set.
+    Never true if neither happens that day, e.g. in the polar summer
+    """
+    today = days[TODAY]
+    if today.phase != 'Full Moon' or howled_day == local_time.tm_mday:
+        return False
+    after = [t for t in (today.moonrise, today.sunset) if t is not None]
+    return len(after) > 0 and time.time() >= max(after)
+
 def check_flipbook():
-    """Play the flip-book once at the top of each hour, unless the clock is asleep or it's turned off in secrets"""
-    global flipbook_played
+    """
+    Play the flip-book once at the top of each hour, unless the clock is asleep or it's turned off in secrets. On
+    full moon nights, the werewolf takes the flip-book's place once
+    """
+    global flipbook_played, howled_day
     if local_time.tm_min != 0:
         flipbook_played = False
     elif not flipbook_played:
         flipbook_played = True
-        if not asleep and secrets.get('flipbook', True):
+        if asleep or not secrets.get('flipbook', True):
+            return
+        if werewolf_time():
+            howled_day = local_time.tm_mday
+            print('Top of the hour on a full moon night: AWOO!')
+            play_werewolf()
+            gc.collect()
+        else:
             print('Top of the hour: playing the moon flip-book')
             play_flipbook()
 

@@ -15,5 +15,5 @@ secrets = {
     'wake_time': '06:00',
     'utc_offset': '-08:00',  # Standard (winter) time offset from UTC
     'dst': 'US',             # Daylight saving rule: 'US', 'EU' or None
-    'flipbook': True         # Run the moon through a lunar month at the top of each hour
+    'flipbook': True         # Run the moon through a lunar month at the top of each hour (and howl at full moons)
 }
