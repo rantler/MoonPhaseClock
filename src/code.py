@@ -1,6 +1,6 @@
 import gc
 
-VERSION = '2.0.0.0'
+VERSION = '2.1.0.0'
 print("\nMoon Clock: Version {0} ({1:,} RAM free)".format(VERSION, gc.mem_free()))
 
 import math
@@ -41,6 +41,9 @@ BIT_DEPTH = 6
 TODAY = 0
 TOMORROW = 1
 NUM_EVENTS = 8
+NUM_MOON_IMAGES = 100   # moon00.bmp (new) to moon50.bmp (full) to moon99.bmp (nearly new again)
+FLIPBOOK_STEP = 4       # Images to skip per flip-book frame, so a whole lunar month takes 100 / 4 = 25 frames
+FLIPBOOK_DELAY = 0.04   # Seconds between flip-book frames, on top of the time it takes to load each image
 
 TODAY_RISE = '\u2191'   # ↑
 TODAY_SET = '\u2193'    # ↓
@@ -89,6 +92,7 @@ esp32_wifi_sync = None
 last_update_sec = None
 brightness = 0.0
 dwell = 10
+flipbook_played = False
 
 ########################################################################################################################
 
@@ -268,6 +272,37 @@ def display_event(name, event, icon, event_y, glyph_x, center_x, phase_glyph):
     clock_face[CLOCK_EVENT].x = max(glyph_x + 6, center_x - clock_face[CLOCK_EVENT].bounding_box[2] // 2)
     clock_face[CLOCK_EVENT].y = event_y
 
+def show_moon(frame, y=0):
+    """Load one moon image from the drive and put it in the moon's place on the clock face"""
+    try:
+        bitmap = displayio.OnDiskBitmap('moon/moon{:02d}.bmp'.format(frame))
+        clock_face[0] = displayio.TileGrid(bitmap, pixel_shader=displayio.ColorConverter(), y=y)
+    except Exception as e:
+        print("Error loading bitmap: {}".format(e))
+
+def play_flipbook():
+    """
+    Run the moon once through a whole lunar month, ending back on today's image. Takes a couple of seconds, well under
+    the watchdog limit, but feeds the watchdog now and then in case loading images from the drive is slow.
+    """
+    frames = NUM_MOON_IMAGES // FLIPBOOK_STEP
+    for i in range(1, frames + 1):
+        if i % 5 == 0: watchdog.feed()
+        show_moon((moon_frame + i * FLIPBOOK_STEP) % NUM_MOON_IMAGES)
+        display.refresh()
+        time.sleep(FLIPBOOK_DELAY)
+
+def check_flipbook():
+    """Play the flip-book once at the top of each hour, unless the clock is asleep or it's turned off in secrets"""
+    global flipbook_played
+    if local_time.tm_min != 0:
+        flipbook_played = False
+    elif not flipbook_played:
+        flipbook_played = True
+        if not asleep and secrets.get('flipbook', True):
+            print('Top of the hour: playing the moon flip-book')
+            play_flipbook()
+
 def log_exception_and_restart(e):
     """
     Logs an exception to a file, then restarts the board.
@@ -387,7 +422,7 @@ def update_display(time_only=False):
         if "Full Moon" in moon_phase:
             phase_glyph = ''
             moon_frame = 50
-    moon_frame = moon_frame % 100 # Ensure we never go over 100
+    moon_frame = moon_frame % NUM_MOON_IMAGES # Ensure we never go over 100
     if landscape_orientation:
         MOON_Y = 0
         CENTER_X = 48
@@ -403,14 +438,7 @@ def update_display(time_only=False):
         EVENT_Y = 57
         CLOCK_GLYPH_X = 0
 
-    try:
-        bitmap = displayio.OnDiskBitmap('moon/moon{:02d}.bmp'.format(moon_frame))
-        tile_grid = displayio.TileGrid(bitmap, pixel_shader=displayio.ColorConverter())
-        tile_grid.x = 0
-        tile_grid.y = MOON_Y
-        clock_face[0] = tile_grid
-    except Exception as e:
-        print("Error loading bitmap: {}".format(e))
+    show_moon(moon_frame, MOON_Y)
 
     # Update minimal set of display elements and return quickly
     if time_only:
@@ -575,6 +603,7 @@ while True:
         check_buttons()
         local_time = time.localtime()
         update_display(True)
+        check_flipbook() # After update_display, which works out today's moon_frame
         time.sleep(0.1)
 
     # if asleep:

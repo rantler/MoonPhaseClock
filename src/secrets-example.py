@@ -14,5 +14,6 @@ secrets = {
     'sleep_time': '23:30',   # 24-hour time. Leave out sleep_time or wake_time to turn off scheduled sleep
     'wake_time': '06:00',
     'utc_offset': '-08:00',  # Standard (winter) time offset from UTC
-    'dst': 'US'              # Daylight saving rule: 'US', 'EU' or None
+    'dst': 'US',             # Daylight saving rule: 'US', 'EU' or None
+    'flipbook': True         # Run the moon through a lunar month at the top of each hour
 }
